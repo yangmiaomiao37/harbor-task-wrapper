@@ -1,0 +1,6 @@
+{
+  "name": "harbor-task-wrapper",
+  "version": "0.1.0-alpha.1",
+  "description": "Turn coding requests into explicit specs, separate Codex runs, host-side checks, and reviewable patches. Local CLI and agent skill; experimental Harbor export.",
+  "logo": "assets/logo.svg"
+}

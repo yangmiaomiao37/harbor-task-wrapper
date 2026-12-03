@@ -1,0 +1,56 @@
+{
+  "kind": "sanitized_real_model_smoke_summary",
+  "date_utc": "2026-12-03T07:20:00.688375+00:00",
+  "wrapper_version": "0.1.0-alpha.1 (release preparation)",
+  "codex_version": "0.167.0-alpha.4.1",
+  "model": "gpt-6.2-astra",
+  "compiler": {
+    "effort": "medium",
+    "elapsed_sec": 42.27,
+    "metrics": {
+      "command_calls": 0,
+      "file_changes": 0,
+      "agent_messages": 1,
+      "hooks_seen": 0,
+      "input_tokens": 22383,
+      "cached_tokens": 0,
+      "uncached_input_tokens": 22383,
+      "output_tokens": 1117
+    }
+  },
+  "solver": {
+    "effort": "high",
+    "elapsed_sec": 67.86,
+    "attempts": 1,
+    "metrics": {
+      "command_calls": 7,
+      "file_changes": 1,
+      "agent_messages": 2,
+      "hooks_seen": 0,
+      "input_tokens": 114276,
+      "cached_tokens": 95232,
+      "uncached_input_tokens": 19044,
+      "output_tokens": 459
+    }
+  },
+  "status": "verified",
+  "verification": {
+    "passed": true,
+    "executed": true,
+    "tampered_files": [],
+    "public_check_ok": true,
+    "hidden_check_ran": true,
+    "hidden_check_ok": true
+  },
+  "changed_files": [
+    "math_util.py",
+    "tests/test_math_util.py"
+  ],
+  "source_unchanged_before_apply": true,
+  "explicit_apply": {
+    "method": "snapshot_sync",
+    "exit_code": 0,
+    "destination_tests_passed": 2
+  },
+  "scope": "One small addition bug on macOS. Not a quality, cost, latency, or adversarial-isolation benchmark."
+}

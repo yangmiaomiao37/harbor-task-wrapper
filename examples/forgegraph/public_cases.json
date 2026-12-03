@@ -1,0 +1,389 @@
+[
+  {
+    "id": "edit-chain",
+    "requirement_ids": ["R02", "R06", "R07", "R08", "R09", "R12", "R13"],
+    "initial_files": {
+      "copy.py": "import sys\nfrom pathlib import Path\nsrc, dst, prefix, suffix = sys.argv[1:]\nPath(dst).write_bytes(prefix.encode() + Path(src).read_bytes() + suffix.encode())\n",
+      "src": "a\n"
+    },
+    "manifest": {
+      "targets": [
+        {"id": "copy", "argv": ["python3", "copy.py", "src", "mid", "", ""], "inputs": ["copy.py", "src"], "outputs": ["mid"]},
+        {
+          "id": "wrap",
+          "argv": ["python3", "copy.py", "mid", "leaf", "[", "]"],
+          "inputs": ["copy.py"],
+          "outputs": ["leaf"],
+          "deps": ["copy"]
+        },
+        {
+          "id": "finish",
+          "argv": ["python3", "copy.py", "leaf", "final", "", "!"],
+          "inputs": ["copy.py"],
+          "outputs": ["final"],
+          "deps": ["wrap"]
+        }
+      ]
+    },
+    "steps": [
+      {
+        "op": "build",
+        "expect": {
+          "exit_code": 0,
+          "statuses": {"copy": "built", "wrap": "built", "finish": "built"},
+          "files": {"out/mid": "a\n", "out/leaf": "[a\n]", "out/final": "[a\n]!"}
+        }
+      },
+      {
+        "op": "write",
+        "path": "src",
+        "text": "b\n",
+        "expect": {
+          "exit_code": 0,
+          "statuses": {"copy": "built", "wrap": "built", "finish": "built"},
+          "files": {"out/mid": "b\n", "out/leaf": "[b\n]", "out/final": "[b\n]!"}
+        }
+      },
+      {
+        "op": "write",
+        "path": "src",
+        "text": "a\n",
+        "expect": {
+          "exit_code": 0,
+          "statuses": {"copy": "restored", "wrap": "restored", "finish": "restored"},
+          "files": {"out/mid": "a\n", "out/leaf": "[a\n]", "out/final": "[a\n]!"}
+        }
+      }
+    ]
+  },
+  {
+    "id": "mtime",
+    "requirement_ids": ["R01", "R02", "R06", "R08"],
+    "initial_files": {
+      "copy.py": "import sys\nfrom pathlib import Path\nsrc, dst, prefix, suffix = sys.argv[1:]\nPath(dst).write_bytes(prefix.encode() + Path(src).read_bytes() + suffix.encode())\n",
+      "raw": "blue"
+    },
+    "manifest": {
+      "targets": [{"id": "tile", "argv": ["python3", "copy.py", "raw", "color", "", ""], "inputs": ["copy.py", "raw"], "outputs": ["color"]}]
+    },
+    "steps": [
+      {"op": "build", "expect": {"exit_code": 0, "statuses": {"tile": "built"}, "files": {"out/color": "blue"}}},
+      {"op": "build", "expect": {"exit_code": 0, "statuses": {"tile": "cached"}, "files": {"out/color": "blue"}}},
+      {"op": "touch", "path": "raw", "expect": {"exit_code": 0, "statuses": {"tile": "cached"}, "files": {"out/color": "blue"}}},
+      {
+        "op": "write",
+        "path": "copy.py",
+        "text": "import sys\nfrom pathlib import Path\nsrc, dst, prefix, suffix = sys.argv[1:]\nPath(dst).write_bytes(prefix.encode() + Path(src).read_bytes() + suffix.encode())\n# Version two\n",
+        "expect": {"exit_code": 0, "statuses": {"tile": "built"}, "files": {"out/color": "blue"}}
+      }
+    ]
+  },
+  {
+    "id": "pair-repair",
+    "requirement_ids": ["R06", "R08", "R09", "R13"],
+    "initial_files": {"pair.py": "from pathlib import Path\nPath('set/a').write_bytes(b'left\\n')\nPath('set/b').write_bytes(b'right\\n')\n"},
+    "manifest": {"targets": [{"id": "pair", "argv": ["python3", "pair.py"], "inputs": ["pair.py"], "outputs": ["set/a", "set/b"]}]},
+    "steps": [
+      {"op": "build", "expect": {"exit_code": 0, "statuses": {"pair": "built"}, "files": {"out/set/a": "left\n", "out/set/b": "right\n"}}},
+      {
+        "op": "delete",
+        "path": "out/set/a",
+        "expect": {"exit_code": 0, "statuses": {"pair": "restored"}, "files": {"out/set/a": "left\n", "out/set/b": "right\n"}}
+      },
+      {"op": "build", "expect": {"exit_code": 0, "statuses": {"pair": "cached"}, "files": {"out/set/a": "left\n", "out/set/b": "right\n"}}},
+      {
+        "op": "write",
+        "path": "out/set/b",
+        "text": "edited",
+        "expect": {"exit_code": 0, "statuses": {"pair": "restored"}, "files": {"out/set/a": "left\n", "out/set/b": "right\n"}}
+      }
+    ]
+  },
+  {
+    "id": "damaged-members",
+    "requirement_ids": ["R08", "R09", "R10"],
+    "initial_files": {"pair.py": "from pathlib import Path\nPath('set/a').write_bytes(b'left\\n')\nPath('set/b').write_bytes(b'right\\n')\n"},
+    "manifest": {"targets": [{"id": "pair", "argv": ["python3", "pair.py"], "inputs": ["pair.py"], "outputs": ["set/a", "set/b"]}]},
+    "steps": [
+      {"op": "build", "expect": {"exit_code": 0, "statuses": {"pair": "built"}, "files": {"out/set/a": "left\n", "out/set/b": "right\n"}}},
+      {
+        "op": "damage",
+        "target": "pair",
+        "member": "set/b",
+        "mode": "delete",
+        "expect": {"exit_code": 0, "statuses": {"pair": "built"}, "files": {"out/set/a": "left\n", "out/set/b": "right\n"}}
+      },
+      {
+        "op": "damage",
+        "target": "pair",
+        "member": "set/a",
+        "mode": "overwrite",
+        "text": "wrong",
+        "expect": {"exit_code": 0, "statuses": {"pair": "built"}, "files": {"out/set/a": "left\n", "out/set/b": "right\n"}}
+      },
+      {"op": "build", "expect": {"exit_code": 0, "statuses": {"pair": "cached"}, "files": {"out/set/a": "left\n", "out/set/b": "right\n"}}}
+    ]
+  },
+  {
+    "id": "partial-failure",
+    "requirement_ids": ["R02", "R07", "R09", "R13"],
+    "initial_files": {
+      "pair.py": "from pathlib import Path\nPath('set/a').write_bytes(b'partial')\n",
+      "copy.py": "import sys\nfrom pathlib import Path\nsrc, dst, prefix, suffix = sys.argv[1:]\nPath(dst).write_bytes(prefix.encode() + Path(src).read_bytes() + suffix.encode())\n"
+    },
+    "manifest": {
+      "targets": [
+        {"id": "pair", "argv": ["python3", "pair.py"], "inputs": ["pair.py"], "outputs": ["set/a", "set/b"]},
+        {
+          "id": "use",
+          "argv": ["python3", "copy.py", "set/a", "result", "", ""],
+          "inputs": ["copy.py"],
+          "outputs": ["result"],
+          "deps": ["pair"]
+        }
+      ]
+    },
+    "steps": [
+      {
+        "op": "build",
+        "expect": {
+          "exit_code": 1,
+          "statuses": {"pair": "failed", "use": "skipped"},
+          "files": {"out/set/a": null, "out/set/b": null, "out/result": null}
+        }
+      },
+      {
+        "op": "write",
+        "path": "pair.py",
+        "text": "from pathlib import Path\nPath('set/a').write_bytes(b'left\\n')\nPath('set/b').write_bytes(b'right\\n')\n",
+        "expect": {
+          "exit_code": 0,
+          "statuses": {"pair": "built", "use": "built"},
+          "files": {"out/set/a": "left\n", "out/set/b": "right\n", "out/result": "left\n"}
+        }
+      }
+    ]
+  },
+  {
+    "id": "failed-branch",
+    "requirement_ids": ["R05", "R07", "R08", "R09", "R10"],
+    "initial_files": {
+      "act.py": "from pathlib import Path\nimport sys\nv = Path('switch').read_bytes()\nPath('one').write_bytes(v)\nsys.exit(int(v == b'bad'))\n",
+      "copy.py": "import sys\nfrom pathlib import Path\nsrc, dst, prefix, suffix = sys.argv[1:]\nPath(dst).write_bytes(prefix.encode() + Path(src).read_bytes() + suffix.encode())\n",
+      "switch": "ok",
+      "source": "safe"
+    },
+    "manifest": {
+      "targets": [
+        {"id": "A", "argv": ["python3", "act.py"], "inputs": ["act.py", "switch"], "outputs": ["one"]},
+        {"id": "B", "argv": ["python3", "copy.py", "one", "two", "", ""], "inputs": ["copy.py"], "outputs": ["two"], "deps": ["A"]},
+        {"id": "C", "argv": ["python3", "copy.py", "two", "three", "", ""], "inputs": ["copy.py"], "outputs": ["three"], "deps": ["B"]},
+        {"id": "D", "argv": ["python3", "copy.py", "source", "four", "", ""], "inputs": ["copy.py", "source"], "outputs": ["four"]}
+      ]
+    },
+    "steps": [
+      {
+        "op": "build",
+        "expect": {"exit_code": 0, "statuses": {"A": "built", "B": "built", "C": "built"}, "files": {"out/three": "ok", "out/four": null}},
+        "select": ["C"]
+      },
+      {
+        "op": "write",
+        "path": "switch",
+        "text": "bad",
+        "expect": {
+          "exit_code": 1,
+          "statuses": {"A": "failed", "B": "skipped", "C": "skipped", "D": "built"},
+          "files": {"out/one": "ok", "out/two": "ok", "out/three": "ok", "out/four": "safe"}
+        }
+      },
+      {
+        "op": "write",
+        "path": "switch",
+        "text": "ok",
+        "expect": {
+          "exit_code": 0,
+          "statuses": {"A": "cached", "B": "cached", "C": "cached", "D": "cached"},
+          "files": {"out/one": "ok", "out/three": "ok"}
+        }
+      }
+    ]
+  },
+  {
+    "id": "unselected-cycle",
+    "requirement_ids": ["R02", "R03", "R05"],
+    "initial_files": {
+      "copy.py": "import sys\nfrom pathlib import Path\nsrc, dst, prefix, suffix = sys.argv[1:]\nPath(dst).write_bytes(prefix.encode() + Path(src).read_bytes() + suffix.encode())\n",
+      "src": "ok"
+    },
+    "manifest": {
+      "targets": [
+        {"id": "valid", "argv": ["python3", "copy.py", "src", "v", "", ""], "inputs": ["copy.py", "src"], "outputs": ["v"]},
+        {"id": "A", "argv": ["python3", "copy.py", "b", "a", "", ""], "inputs": ["copy.py"], "outputs": ["a"], "deps": ["B"]},
+        {"id": "B", "argv": ["python3", "copy.py", "a", "b", "", ""], "inputs": ["copy.py"], "outputs": ["b"], "deps": ["A"]}
+      ]
+    },
+    "steps": [{"op": "build", "select": ["valid"], "expect": {"exit_code": 2, "statuses": {}, "files": {"out/v": null, "out/a": null}}}]
+  },
+  {
+    "id": "selection",
+    "requirement_ids": ["R01", "R02", "R05", "R06"],
+    "initial_files": {
+      "copy.py": "import sys\nfrom pathlib import Path\nsrc, dst, prefix, suffix = sys.argv[1:]\nPath(dst).write_bytes(prefix.encode() + Path(src).read_bytes() + suffix.encode())\n",
+      "src": "x"
+    },
+    "manifest": {
+      "targets": [
+        {"id": "base", "argv": ["python3", "copy.py", "src", "p", "", ""], "inputs": ["copy.py", "src"], "outputs": ["p"]},
+        {"id": "next", "argv": ["python3", "copy.py", "p", "q", "", ""], "inputs": ["copy.py"], "outputs": ["q"], "deps": ["base"]},
+        {"id": "other", "argv": ["python3", "copy.py", "src", "r", "", ""], "inputs": ["copy.py", "src"], "outputs": ["r"]}
+      ]
+    },
+    "steps": [
+      {"op": "build", "select": ["base", "typo"], "expect": {"exit_code": 2, "statuses": {}, "files": {"out/p": null}}},
+      {
+        "op": "build",
+        "select": ["next", "next", "base"],
+        "expect": {"exit_code": 0, "statuses": {"next": "built", "base": "built"}, "files": {"out/p": "x", "out/q": "x", "out/r": null}}
+      }
+    ]
+  },
+  {
+    "id": "empty",
+    "requirement_ids": ["R01", "R02", "R03", "R05"],
+    "initial_files": {},
+    "manifest": {"targets": []},
+    "steps": [{"op": "build", "expect": {"exit_code": 0, "statuses": {}, "files": {}}}]
+  },
+  {
+    "id": "source-product-conflict",
+    "requirement_ids": ["R03", "R04", "R05", "R06"],
+    "initial_files": {
+      "copy.py": "import sys\nfrom pathlib import Path\nsrc, dst, prefix, suffix = sys.argv[1:]\nPath(dst).write_bytes(prefix.encode() + Path(src).read_bytes() + suffix.encode())\n",
+      "seed": "z",
+      "mid": "old"
+    },
+    "manifest": {
+      "targets": [
+        {"id": "make", "argv": ["python3", "copy.py", "seed", "mid", "", ""], "inputs": ["copy.py", "seed"], "outputs": ["mid"]},
+        {
+          "id": "use",
+          "argv": ["python3", "copy.py", "mid", "last", "", ""],
+          "inputs": ["copy.py", "mid"],
+          "outputs": ["last"],
+          "deps": ["make"]
+        }
+      ]
+    },
+    "steps": [{"op": "build", "expect": {"exit_code": 2, "statuses": {}, "files": {"out/mid": null, "out/last": null, "mid": "old"}}}]
+  },
+  {
+    "id": "stable-product",
+    "requirement_ids": ["R06", "R08"],
+    "initial_files": {
+      "upper.py": "from pathlib import Path\nPath('upper').write_bytes(Path('src').read_bytes().upper())\n",
+      "copy.py": "import sys\nfrom pathlib import Path\nsrc, dst, prefix, suffix = sys.argv[1:]\nPath(dst).write_bytes(prefix.encode() + Path(src).read_bytes() + suffix.encode())\n",
+      "src": "A"
+    },
+    "manifest": {
+      "targets": [
+        {"id": "normalize", "argv": ["python3", "upper.py"], "inputs": ["upper.py", "src"], "outputs": ["upper"]},
+        {
+          "id": "view",
+          "argv": ["python3", "copy.py", "upper", "view.txt", "", ""],
+          "inputs": ["copy.py"],
+          "outputs": ["view.txt"],
+          "deps": ["normalize"]
+        }
+      ]
+    },
+    "steps": [
+      {"op": "build", "expect": {"exit_code": 0, "statuses": {"normalize": "built", "view": "built"}, "files": {"out/view.txt": "A"}}},
+      {
+        "op": "write",
+        "path": "src",
+        "text": "a",
+        "expect": {"exit_code": 0, "statuses": {"normalize": "built", "view": "cached"}, "files": {"out/upper": "A", "out/view.txt": "A"}}
+      }
+    ]
+  },
+  {
+    "id": "deleted-source",
+    "requirement_ids": ["R04", "R07", "R08", "R09"],
+    "initial_files": {
+      "copy.py": "import sys\nfrom pathlib import Path\nsrc, dst, prefix, suffix = sys.argv[1:]\nPath(dst).write_bytes(prefix.encode() + Path(src).read_bytes() + suffix.encode())\n",
+      "src": "keep"
+    },
+    "manifest": {
+      "targets": [
+        {"id": "A", "argv": ["python3", "copy.py", "src", "a", "", ""], "inputs": ["copy.py", "src"], "outputs": ["a"]},
+        {"id": "B", "argv": ["python3", "copy.py", "a", "b", "", ""], "inputs": ["copy.py"], "outputs": ["b"], "deps": ["A"]}
+      ]
+    },
+    "steps": [
+      {"op": "build", "expect": {"exit_code": 0, "statuses": {"A": "built", "B": "built"}, "files": {"out/b": "keep"}}},
+      {
+        "op": "delete",
+        "path": "src",
+        "expect": {"exit_code": 1, "statuses": {"A": "failed", "B": "skipped"}, "files": {"out/a": "keep", "out/b": "keep"}}
+      }
+    ]
+  },
+  {
+    "id": "direct-visibility",
+    "requirement_ids": ["R03", "R04", "R06", "R08"],
+    "initial_files": {
+      "copy.py": "import sys\nfrom pathlib import Path\nsrc, dst, prefix, suffix = sys.argv[1:]\nPath(dst).write_bytes(prefix.encode() + Path(src).read_bytes() + suffix.encode())\n",
+      "see.py": "import os\nimport sys\nfrom pathlib import Path\nassert all(not Path(p).exists() for p in ['seed', 'mid', 'out', 'forge.json', 'copy.py'])\nPath('finish').write_bytes(Path('leaf').read_bytes() + os.environ['FG_VAR_TAG'].encode() + sys.argv[1].encode())\n",
+      "seed": "x"
+    },
+    "manifest": {
+      "targets": [
+        {"id": "A", "argv": ["python3", "copy.py", "seed", "mid", "", ""], "inputs": ["copy.py", "seed"], "outputs": ["mid"]},
+        {"id": "B", "argv": ["python3", "copy.py", "mid", "leaf", "", ""], "inputs": ["copy.py"], "outputs": ["leaf"], "deps": ["A"]},
+        {
+          "id": "C",
+          "argv": ["python3", "see.py", " $*"],
+          "inputs": ["see.py"],
+          "outputs": ["finish"],
+          "deps": ["B"],
+          "env": {"FG_VAR_TAG": "#"}
+        }
+      ]
+    },
+    "steps": [{"op": "build", "expect": {"exit_code": 0, "statuses": {"A": "built", "B": "built", "C": "built"}, "files": {"out/finish": "x# $*"}}}]
+  },
+  {
+    "id": "two-slots",
+    "requirement_ids": ["R01", "R06", "R07", "R11", "R12"],
+    "initial_files": {
+      "observe.py": "import fcntl\nimport os\nimport sys\nimport time\nfrom pathlib import Path\n\nname = sys.argv[1]\nwith open(os.environ['FG_TRACE'], 'a+', encoding='ascii') as log:\n    def event(kind):\n        fcntl.flock(log, fcntl.LOCK_EX)\n        log.write(f'{kind} {name}\\n')\n        log.flush()\n        fcntl.flock(log, fcntl.LOCK_UN)\n\n    event('start')\n    while True:\n        fcntl.flock(log, fcntl.LOCK_SH)\n        log.seek(0)\n        count = sum(line.startswith('start ') for line in log)\n        fcntl.flock(log, fcntl.LOCK_UN)\n        if count >= 2:\n            break\n        time.sleep(0.01)\n    Path(name + '.txt').write_bytes(name.encode())\n    event('end')\n"
+    },
+    "manifest": {
+      "targets": [
+        {"id": "A", "argv": ["python3", "observe.py", "A"], "inputs": ["observe.py"], "outputs": ["A.txt"]},
+        {"id": "B", "argv": ["python3", "observe.py", "B"], "inputs": ["observe.py"], "outputs": ["B.txt"]},
+        {"id": "C", "argv": ["python3", "observe.py", "C"], "inputs": ["observe.py"], "outputs": ["C.txt"]},
+        {
+          "id": "join",
+          "argv": ["python3", "observe.py", "join"],
+          "inputs": ["observe.py"],
+          "outputs": ["join.txt"],
+          "deps": ["A", "B", "C"]
+        }
+      ]
+    },
+    "steps": [
+      {
+        "op": "trace",
+        "jobs": 2,
+        "expect": {
+          "exit_code": 0,
+          "statuses": {"A": "built", "B": "built", "C": "built", "join": "built"},
+          "files": {"out/A.txt": "A", "out/B.txt": "B", "out/C.txt": "C", "out/join.txt": "join"},
+          "events": {"ids": ["A", "B", "C", "join"], "peak": [2, 2], "before": [["A", "join"], ["B", "join"], ["C", "join"]]}
+        }
+      }
+    ]
+  }
+]
