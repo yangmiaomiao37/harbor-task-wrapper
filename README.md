@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/yangmiaomiao37/harbor-task-wrapper/actions/workflows/tests.yml"><img src="https://github.com/yangmiaomiao37/harbor-task-wrapper/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
+  <img src="https://img.shields.io/badge/backends-Codex%20%7C%20Claude%20Code%20%7C%20Antigravity-6366f1?style=flat-square" alt="Backends: Codex, Claude Code, Antigravity">
   <img src="https://img.shields.io/badge/python-3.9%2B-3776ab?style=flat-square" alt="Python 3.9+">
   <img src="https://img.shields.io/badge/dependencies-stdlib%20only-10b981?style=flat-square" alt="Zero third-party dependencies">
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-64748b?style=flat-square" alt="macOS and Linux">
@@ -17,6 +18,7 @@
 <p align="center">
   <a href="README.zh-CN.md">中文说明</a> ·
   <a href="#visual-comparison">Visual Demo</a> ·
+  <a href="#supported-cli-backends">CLI Backends</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#how-it-works">How It Works</a> ·
   <a href="docs/TRUST.md">Limits &amp; Trust</a> ·
@@ -25,9 +27,9 @@
 
 ---
 
-Harbor Task Wrapper is a local Python CLI and Codex skill for developers who want more than a coding agent's final message. It compiles your request into a task contract and checks, runs Codex in a separate work directory with a clean minimal `CODEX_HOME`, repeats the checks on the host, and returns a guarded `patch.diff` alongside an execution report.
+Harbor Task Wrapper is a local Python CLI and agent skill for developers who want more than a coding agent's final message. It compiles your request into a task contract and checks, executes **Codex**, **Claude Code (`claude`)**, or **Antigravity (`agy`)** in a separate work directory with minimal/clean settings, repeats the checks on the host, and returns a guarded `patch.diff` alongside an execution report.
 
-> **Status: `0.1.0-alpha.1`** · Lite is the supported workflow; Harbor container export is experimental. Independent open-source project (not an official OpenAI or Harbor product).
+> **Status: `0.1.0-alpha.1`** · Lite is the supported workflow; Harbor container export is experimental. Independent open-source project (not an official OpenAI, Anthropic, Google, or Harbor product).
 
 ---
 
@@ -68,9 +70,38 @@ Good fits include reproducible bugs, well-scoped features, tested refactors, and
 
 ---
 
+## Supported CLI backends
+
+Switch backends with `--backend codex | claude | agy` (or `export HARBOR_WRAP_BACKEND=...`), and optionally mix compiler and solver CLIs via `--compiler-backend`:
+
+| Backend | Flag / binary | Clean-config isolation | Structured compile | Session resume (`--auto-retry`) | Verification status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Codex** (default) | `--backend codex` (`codex`) | Temporary minimal `CODEX_HOME` | `--output-schema` | `codex exec resume --last` | Live end-to-end + mock CI |
+| **Antigravity** | `--backend agy` (`agy`) | `--disable-slash-commands --settings "{}"` | `--json-schema <file>` | `--resume <conversation_id>` | Live end-to-end (`examples/addition`) + mock CI |
+| **Claude Code** | `--backend claude` (`claude`) | `--disable-slash-commands --strict-mcp-config` | `--json-schema <json>` | `--resume <session_id>` | CLI flags aligned + mock CI |
+
+```sh
+# Use Antigravity (agy) — --model is optional (uses CLI default if omitted)
+python3 scripts/harbor_wrap.py solve --backend agy \
+  --repo /path/to/repo --work-root /tmp/out-agy \
+  "Fix the bug and add regression tests."
+
+# Use Claude Code (claude) — --model is optional
+python3 scripts/harbor_wrap.py solve --backend claude \
+  --repo /path/to/repo --work-root /tmp/out-claude \
+  "Fix the bug and add regression tests."
+
+# Mix backends: compile spec/tests with Antigravity, solve with Claude Code
+python3 scripts/harbor_wrap.py solve --compiler-backend agy --backend claude \
+  --repo /path/to/repo --work-root /tmp/out-mixed \
+  "Fix the bug and add regression tests."
+```
+
+---
+
 ## Quick start
 
-Requirements: **Python 3.9+**, **Git**, and a **Codex CLI** supporting `exec`, `--json`, `--output-schema`, and `unified_exec` (macOS or Linux, **zero third-party Python dependencies**).
+Requirements: **Python 3.9+**, **Git**, and at least one supported agent CLI (**Codex**, **Claude Code `claude`**, or **Antigravity `agy`**) on macOS or Linux (**zero third-party Python dependencies**).
 
 ### 1. Clone and run no-model tests
 
@@ -80,7 +111,7 @@ cd harbor-task-wrapper
 python3 -m unittest discover -s tests -v
 ```
 
-Tests run against a mock Codex executable — no login, API spend, or Docker required.
+Tests run against mock `codex`, `claude`, and `agy` executables — no login, API spend, or Docker required.
 
 ### 2. Try the included broken-addition demo
 
@@ -93,14 +124,17 @@ python3 scripts/harbor_wrap.py solve \
   --repo "$demo_dir/repo" --work-root "$demo_dir/preview" --dry-run \
   "Fix add(a, b) and add tests for negative operands."
 
-# Replace with any model ID available to your Codex account.
+# Option A: Codex (replace with any model ID available to your Codex account)
 export HARBOR_WRAP_MODEL="your-model-id"
-
-# Real run: compiles spec/checks, solves in isolation, verifies on host, returns patch.diff.
 python3 scripts/harbor_wrap.py solve \
-  --repo "$demo_dir/repo" --work-root "$demo_dir/result" \
+  --backend codex --repo "$demo_dir/repo" --work-root "$demo_dir/result" \
   --auto-retry 0 \
   "Fix add(a, b) and add tests for negative operands."
+
+# Option B: Antigravity (agy) or Claude Code (claude) — --model is optional
+# python3 scripts/harbor_wrap.py solve \
+#   --backend agy --repo "$demo_dir/repo" --work-root "$demo_dir/result-agy" \
+#   --auto-retry 0 "Fix add(a, b) and add tests for negative operands."
 
 python3 scripts/harbor_wrap.py inspect "$demo_dir/result/run"
 cat "$demo_dir/result/run/patch.diff"
@@ -118,15 +152,15 @@ python3 scripts/harbor_wrap.py apply --run-dir "$demo_dir/result/run"
 ```mermaid
 flowchart LR
     A[Request + repo context] --> B[Compile spec & checks]
-    B --> C[Codex in isolated work dir]
+    B --> C[Agent CLI in isolated work dir]
     C --> D[Host-held checks & tamper audit]
     D --> E[Report + patch.diff]
     E --> F[Optional guarded apply]
 ```
 
-1. **Compile.** A Codex call receives bounded repository excerpts and produces a structured task bundle (`SPECIFICATION.md`, `check.py`, optional `verify_hidden.py`). Invalid generated Python checks stop the run immediately.
-2. **Execute.** Lite copies a filtered source snapshot into an isolated Git workspace (or uses `--clean-head` for a detached worktree from `HEAD`). Codex receives the specification and public check inside a minimal `CODEX_HOME`.
-3. **Verify.** Host-held copies of the checks run against the candidate workspace, and SHA-256 digests confirm injected harness files were not altered. A failed Codex process never becomes a verified result.
+1. **Compile.** A read-only compiler turn (`codex`, `claude`, or `agy`) receives bounded repository excerpts and produces a structured task bundle (`SPECIFICATION.md`, `check.py`, optional `verify_hidden.py`). Invalid generated Python checks stop the run immediately.
+2. **Execute.** Lite copies a filtered source snapshot into an isolated Git workspace (or uses `--clean-head` for a detached worktree from `HEAD`). The selected CLI receives the specification and public check with minimal/clean configuration.
+3. **Verify.** Host-held copies of the checks run against the candidate workspace, and SHA-256 digests confirm injected harness files were not altered. A failed agent process never becomes a verified result.
 4. **Return.** `patch.diff` excludes injected harness files. `apply` checks patch & changed-file digests plus current destination contents before writing so intervening user edits are never silently overwritten.
 
 <details>
@@ -164,9 +198,12 @@ Treat run directories as private: they can contain source code, prompts, outputs
 | `run --dry-run` | Preview Lite execution; in `--mode harbor`, export the experimental package without running it. |
 | `inspect` | Print a saved report and compiler/solver usage counters. |
 | `apply` | Apply an unchanged verified patch when destination files still match the baseline. |
+| `--backend codex\|claude\|agy` | Select the agent CLI backend (or set `HARBOR_WRAP_BACKEND`; default `codex`). |
+| `--compiler-backend ...` | Use a different backend for compiling specs/checks vs solving. |
+| `--agent-bin <path>` | Override the executable path for the chosen backend (`--codex-bin` remains a legacy alias). |
 | `--apply inplace` / `branch` | Opt into applying after successful Lite checks (`branch` creates and checks out a new branch). |
 
-Select a model via `--model` or `HARBOR_WRAP_MODEL` (no account-specific default is hardcoded). Use `--compiler-model` to pick a separate compiler model. Defaults: compiler effort `medium`, solver effort `high`, timeout `600s` per phase/attempt, `--auto-retry 1`. Set `--auto-retry 0` for a single attempt.
+For `codex`, select a model via `--model` or `HARBOR_WRAP_MODEL` (no account-specific default is hardcoded); for `claude` and `agy`, `--model` is optional and defaults to the CLI's configured model. Use `--compiler-model` to pick a separate compiler model. Defaults: compiler effort `medium`, solver effort `high`, timeout `600s` per phase/attempt, `--auto-retry 1`. Set `--auto-retry 0` for a single attempt.
 
 ---
 

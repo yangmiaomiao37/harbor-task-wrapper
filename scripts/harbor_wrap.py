@@ -248,11 +248,31 @@ def source_paths(repo: Path):
                 yield path
 
 
-def model_choice(value: str | None, preview: bool = False) -> str:
+SUPPORTED_BACKENDS = ("codex", "claude", "agy")
+
+
+def resolve_backend(value: str | None = None) -> str:
+    backend = (value or os.environ.get("HARBOR_WRAP_BACKEND") or "codex").strip().lower()
+    if backend not in SUPPORTED_BACKENDS:
+        raise ValueError(f"Unsupported backend {backend!r}; choose from {', '.join(SUPPORTED_BACKENDS)}.")
+    return backend
+
+
+def resolve_agent_bin(backend: str, agent_bin: str | None = None, codex_bin: str = "codex") -> str:
+    if agent_bin:
+        return agent_bin
+    if backend == "codex":
+        return codex_bin
+    return backend
+
+
+def model_choice(value: str | None, preview: bool = False, backend: str = "codex") -> str:
     model = value or os.environ.get("HARBOR_WRAP_MODEL")
-    if not model and not preview:
-        raise ValueError("Choose a model available to your Codex account with --model or HARBOR_WRAP_MODEL.")
-    return model or "<choose-model>"
+    if backend == "codex":
+        if not model and not preview:
+            raise ValueError("Choose a model available to your Codex account with --model or HARBOR_WRAP_MODEL.")
+        return model or "<choose-model>"
+    return model or "default"
 
 
 def run_captured(cmd: list[str], timeout: int, **kwargs) -> subprocess.CompletedProcess:
@@ -363,19 +383,39 @@ def collect_repo_context(repo: Path, max_files: int = 80, max_excerpt_bytes: int
     return tree_str, "\n".join(excerpts) or "(no readable text files)"
 
 
-def parse_trace_jsonl(jsonl_text: str) -> TraceMetrics:
-    m = TraceMetrics()
-    for raw in jsonl_text.splitlines():
+def _parse_json_objects(text: str) -> list[dict[str, Any]]:
+    """Parse newline-delimited JSON objects or a single top-level JSON object."""
+    objs: list[dict[str, Any]] = []
+    for raw in text.splitlines():
         line = raw.strip()
         if not line.startswith("{"):
             continue
         try:
-            ev = json.loads(line)
+            parsed = json.loads(line)
         except json.JSONDecodeError:
             continue
-        etype = ev.get("type", "")
-        if "hook" in etype:
+        if isinstance(parsed, dict):
+            objs.append(parsed)
+    if not objs and text.strip().startswith("{"):
+        try:
+            parsed = json.loads(text)
+            if isinstance(parsed, dict):
+                objs.append(parsed)
+        except json.JSONDecodeError:
+            pass
+    return objs
+
+
+def parse_trace_jsonl(jsonl_text: str) -> TraceMetrics:
+    m = TraceMetrics()
+    objs = _parse_json_objects(jsonl_text)
+    for ev in objs:
+        etype = str(ev.get("type", ""))
+        event_name = str(ev.get("event", ""))
+        if "hook" in etype or "hook" in event_name:
             m.hooks_seen += 1
+
+        # 1) Codex JSONL format
         if etype == "item.completed":
             item = ev.get("item", {})
             itype = item.get("type", "")
@@ -390,8 +430,250 @@ def parse_trace_jsonl(jsonl_text: str) -> TraceMetrics:
             m.input_tokens += int(usage.get("input_tokens", 0))
             m.cached_tokens += int(usage.get("cached_input_tokens", 0))
             m.output_tokens += int(usage.get("output_tokens", 0))
+
+        # 2) Claude Code stream-json / json format
+        elif etype == "assistant":
+            content = ev.get("message", {}).get("content", [])
+            if isinstance(content, list):
+                has_text = False
+                for block in content:
+                    if not isinstance(block, dict):
+                        continue
+                    btype = block.get("type")
+                    if btype == "tool_use":
+                        tname = str(block.get("name", "")).lower()
+                        if tname in ("bash", "shell", "command", "run_command"):
+                            m.command_calls += 1
+                        elif tname in ("edit", "write", "multiedit", "notebookedit"):
+                            m.file_changes += 1
+                    elif btype == "text" and block.get("text"):
+                        has_text = True
+                if has_text:
+                    m.agent_messages += 1
+        elif etype == "result" and isinstance(ev.get("usage"), dict):
+            usage = ev["usage"]
+            cache_read = int(usage.get("cache_read_input_tokens", 0))
+            cache_create = int(usage.get("cache_creation_input_tokens", 0))
+            raw_in = int(usage.get("input_tokens", 0))
+            m.input_tokens += raw_in + cache_read + cache_create
+            m.cached_tokens += cache_read
+            m.output_tokens += int(usage.get("output_tokens", 0))
+        elif not etype and not event_name and "session_id" in ev and isinstance(ev.get("usage"), dict):
+            # Single-object claude --output-format json response
+            usage = ev["usage"]
+            cache_read = int(usage.get("cache_read_input_tokens", 0))
+            cache_create = int(usage.get("cache_creation_input_tokens", 0))
+            raw_in = int(usage.get("input_tokens", 0))
+            m.input_tokens += raw_in + cache_read + cache_create
+            m.cached_tokens += cache_read
+            m.output_tokens += int(usage.get("output_tokens", 0))
+
+        # 3) Antigravity (agy) stream-json / json format
+        elif event_name == "step_update":
+            su = ev.get("step_update", {})
+            if isinstance(su, dict) and su.get("state") == "DONE":
+                stype = str(su.get("step_type", "")).lower()
+                tname = str(su.get("tool_name", "")).lower()
+                if stype == "tool" and tname:
+                    if any(k in tname for k in ("command", "bash", "terminal", "shell")):
+                        m.command_calls += 1
+                    elif any(k in tname for k in ("write", "edit", "replace", "patch")):
+                        m.file_changes += 1
+                elif "command" in stype or "bash" in stype or "terminal" in stype:
+                    m.command_calls += 1
+                elif "write" in stype or "edit" in stype or "replace" in stype:
+                    m.file_changes += 1
+                elif "response" in stype or "message" in stype:
+                    m.agent_messages += 1
+        elif event_name == "result" and isinstance(ev.get("result"), dict):
+            usage = ev["result"].get("usage", {})
+            if isinstance(usage, dict):
+                raw_in = int(usage.get("input_tokens", 0))
+                cache_read = int(usage.get("cache_read_tokens", 0))
+                m.input_tokens += raw_in + cache_read
+                m.cached_tokens += cache_read
+                m.output_tokens += int(usage.get("output_tokens", 0))
+        elif not etype and not event_name and "conversation_id" in ev and isinstance(ev.get("usage"), dict):
+            # Single-object agy --output-format json response
+            usage = ev["usage"]
+            raw_in = int(usage.get("input_tokens", 0))
+            cache_read = int(usage.get("cache_read_tokens", 0))
+            m.input_tokens += raw_in + cache_read
+            m.cached_tokens += cache_read
+            m.output_tokens += int(usage.get("output_tokens", 0))
+
     m.uncached_input_tokens = max(0, m.input_tokens - m.cached_tokens)
     return m
+
+
+def _strip_json_fences(raw: str) -> str:
+    text = raw.strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        text = "\n".join(lines).strip()
+    return text
+
+
+def extract_session_and_response(backend: str, stdout_text: str) -> tuple[str | None, str]:
+    """Extract resumable session/conversation ID and final text message for claude/agy backends."""
+    session_id: str | None = None
+    final_text = ""
+    for ev in _parse_json_objects(stdout_text):
+        if backend == "claude":
+            if ev.get("session_id"):
+                session_id = str(ev["session_id"])
+            if ev.get("type") == "result" and isinstance(ev.get("result"), str):
+                final_text = ev["result"]
+            elif not ev.get("type") and isinstance(ev.get("result"), str):
+                final_text = ev["result"]
+        elif backend == "agy":
+            if ev.get("conversation_id"):
+                session_id = str(ev["conversation_id"])
+            res = ev.get("result")
+            if ev.get("event") == "result" and isinstance(res, dict):
+                if res.get("conversation_id"):
+                    session_id = str(res["conversation_id"])
+                if isinstance(res.get("response"), str):
+                    final_text = res["response"]
+            elif isinstance(ev.get("response"), str):
+                final_text = ev["response"]
+    return session_id, final_text
+
+
+def extract_compiled_bundle(backend: str, stdout_text: str, out_json_path: Path) -> dict[str, Any]:
+    """Parse structured compiler bundle across codex, claude, and agy backends."""
+    if backend == "codex":
+        if not out_json_path.is_file():
+            raise RuntimeError("Codex compiler did not write output schema file.")
+        return json.loads(out_json_path.read_text(encoding="utf-8").strip())
+
+    objs = _parse_json_objects(stdout_text)
+    payload: dict[str, Any] | None = None
+    for ev in reversed(objs):
+        if backend == "agy" and ev.get("event") == "result" and isinstance(ev.get("result"), dict):
+            payload = ev["result"]
+            break
+        if "structured_output" in ev or "result" in ev or "response" in ev or "specification_md" in ev:
+            payload = ev
+            break
+
+    if payload is None:
+        raise RuntimeError(f"{backend} compiler did not return structured JSON output.")
+
+    if isinstance(payload.get("structured_output"), dict):
+        compiled = payload["structured_output"]
+    elif "specification_md" in payload and "check_py" in payload:
+        compiled = payload
+    else:
+        raw_text = payload.get("result") if isinstance(payload.get("result"), str) else payload.get("response")
+        if not isinstance(raw_text, str) or not raw_text.strip():
+            raise RuntimeError(f"{backend} compiler returned empty result without structured_output.")
+        compiled = json.loads(_strip_json_fences(raw_text))
+
+    out_json_path.write_text(json.dumps(compiled, indent=2, ensure_ascii=False), encoding="utf-8")
+    return compiled
+
+
+def build_compiler_command(
+    *,
+    backend: str,
+    agent_bin: str,
+    compiler_model: str,
+    compiler_effort: str,
+    repo: Path,
+    schema_path: Path,
+    out_json_path: Path,
+    compiler_prompt: str,
+) -> list[str]:
+    if backend == "codex":
+        return [
+            agent_bin, "exec", "-m", compiler_model, "--ephemeral", "--skip-git-repo-check",
+            "-s", "read-only", "-C", str(repo), "--json", "--enable", "unified_exec",
+            "-c", f'model_reasoning_effort="{compiler_effort}"',
+            "--output-schema", str(schema_path), "-o", str(out_json_path), "--", compiler_prompt,
+        ]
+    if backend == "claude":
+        cmd = [
+            agent_bin, "-p", "--output-format", "json",
+            "--json-schema", schema_path.read_text(encoding="utf-8"),
+            "--permission-mode", "plan", "--disable-slash-commands",
+            "--strict-mcp-config", "--no-session-persistence",
+            "--effort", compiler_effort,
+        ]
+        if compiler_model and compiler_model != "default":
+            cmd += ["--model", compiler_model]
+        cmd += ["--", compiler_prompt]
+        return cmd
+    if backend == "agy":
+        cmd = [
+            agent_bin, "--output-format", "json", "--json-schema", str(schema_path),
+            "--mode", "plan", "--disable-slash-commands", "--settings", "{}",
+            "--effort", compiler_effort,
+        ]
+        if compiler_model and compiler_model != "default":
+            cmd += ["--model", compiler_model]
+        cmd += ["-p", compiler_prompt]
+        return cmd
+    raise ValueError(f"Unsupported backend: {backend}")
+
+
+def build_solver_command(
+    *,
+    backend: str,
+    agent_bin: str,
+    model: str,
+    effort: str,
+    sandbox: str,
+    work_dir: Path,
+    last_msg: Path,
+    prompt: str,
+    resumed: bool,
+    auto_retry: int,
+    session_id: str | None = None,
+) -> list[str]:
+    if backend == "codex":
+        common = [
+            "-m", model, "--skip-git-repo-check", "--json", "--enable", "unified_exec",
+            "-c", f"model_reasoning_effort={json.dumps(effort)}", "-o", str(last_msg), "--", prompt,
+        ]
+        return (
+            [agent_bin, "exec", "resume", "--last"] if resumed else
+            [agent_bin, "exec", *(["--ephemeral"] if auto_retry == 0 else []), "-s", sandbox, "-C", str(work_dir)]
+        ) + common
+    if backend == "claude":
+        cmd = [agent_bin, "-p", "--output-format", "stream-json", "--verbose"]
+        if resumed and session_id:
+            cmd += ["--resume", session_id]
+        if auto_retry == 0 and not resumed:
+            cmd.append("--no-session-persistence")
+        if sandbox == "read-only":
+            cmd += ["--permission-mode", "plan"]
+        elif sandbox == "danger-full-access":
+            cmd += ["--permission-mode", "bypassPermissions", "--allow-dangerously-skip-permissions"]
+        else:
+            cmd += ["--permission-mode", "acceptEdits", "--allowedTools", "Bash,Read,Edit,Write,MultiEdit,Glob,Grep,LS"]
+        cmd += ["--disable-slash-commands", "--strict-mcp-config", "--effort", effort]
+        if model and model != "default":
+            cmd += ["--model", model]
+        cmd += ["--", prompt]
+        return cmd
+    if backend == "agy":
+        cmd = [agent_bin, "--output-format", "stream-json", "--disable-slash-commands", "--settings", "{}", "--effort", effort]
+        if resumed and session_id:
+            cmd += ["--resume", session_id]
+        if sandbox == "read-only":
+            cmd += ["--mode", "plan"]
+        else:
+            cmd += ["--mode", "auto", "--dangerously-skip-permissions"]
+        if model and model != "default":
+            cmd += ["--model", model]
+        cmd += ["-p", prompt]
+        return cmd
+    raise ValueError(f"Unsupported backend: {backend}")
 
 
 def build_clean_codex_home(
@@ -668,14 +950,18 @@ def compile_prompt_to_task_bundle(
     user_prompt: str,
     compiler_model: str,
     compiler_effort: str,
-    codex_bin: str,
+    codex_bin: str = "codex",
     test_cmd_override: str | None = None,
     timeout_sec: int = 180,
     quiet: bool = False,
+    backend: str = "codex",
+    agent_bin: str | None = None,
 ) -> dict[str, Any]:
     """Use a clean read-only compiler turn with strict JSON schema to compile a casual
     user prompt into SPECIFICATION.md, instruction.md, check.py, and verify_hidden.py.
     """
+    backend = resolve_backend(backend)
+    resolved_bin = resolve_agent_bin(backend, agent_bin, codex_bin)
     check_artifact_path(task_dir, repo, "Task bundle")
     fresh_directory(task_dir)
     test_cmd = test_cmd_override or detect_default_test_cmd(repo)
@@ -694,54 +980,47 @@ def compile_prompt_to_task_bundle(
     schema_path = task_dir / "_compiler_schema.json"
     schema_path.write_text(json.dumps(COMPILER_OUTPUT_SCHEMA, indent=2), encoding="utf-8")
     out_json_path = task_dir / "_compiled_bundle.json"
-    clean_home = build_clean_codex_home(
-        task_dir / "_compiler_codex_home",
-        model=compiler_model,
-        effort=compiler_effort,
-    )
 
     env = os.environ.copy()
-    env["CODEX_HOME"] = str(clean_home)
-    cmd = [
-        codex_bin,
-        "exec",
-        "-m",
-        compiler_model,
-        "--ephemeral",
-        "--skip-git-repo-check",
-        "-s",
-        "read-only",
-        "-C",
-        str(repo),
-        "--json",
-        "--enable",
-        "unified_exec",
-        "-c",
-        f'model_reasoning_effort="{compiler_effort}"',
-        "--output-schema",
-        str(schema_path),
-        "-o",
-        str(out_json_path),
-        "--",
-        compiler_prompt,
-    ]
+    clean_home: Path | None = None
+    if backend == "codex":
+        clean_home = build_clean_codex_home(
+            task_dir / "_compiler_codex_home",
+            model=compiler_model,
+            effort=compiler_effort,
+        )
+        env["CODEX_HOME"] = str(clean_home)
 
-    log_step(f"Compiling user prompt into Harbor task bundle ({compiler_model}/{compiler_effort})...", quiet=quiet)
+    cmd = build_compiler_command(
+        backend=backend,
+        agent_bin=resolved_bin,
+        compiler_model=compiler_model,
+        compiler_effort=compiler_effort,
+        repo=repo,
+        schema_path=schema_path,
+        out_json_path=out_json_path,
+        compiler_prompt=compiler_prompt,
+    )
+
+    log_step(
+        f"Compiling user prompt into Harbor task bundle ({backend}:{compiler_model}/{compiler_effort})...",
+        quiet=quiet,
+    )
     t0 = time.monotonic()
     try:
-        proc = run_captured(cmd, timeout_sec, env=env)
+        proc = run_captured(cmd, timeout_sec, cwd=repo, env=env)
     finally:
-        shutil.rmtree(clean_home, ignore_errors=True)
+        if clean_home is not None:
+            shutil.rmtree(clean_home, ignore_errors=True)
     elapsed = round(time.monotonic() - t0, 2)
     (task_dir / "_compiler_trace.jsonl").write_text(proc.stdout, encoding="utf-8")
-    if proc.returncode != 0 or not out_json_path.is_file():
+    if proc.returncode != 0:
         raise RuntimeError(
-            f"Task compiler failed (exit {proc.returncode}): {proc.stderr[-1500:]}\n{proc.stdout[-1500:]}"
+            f"Task compiler ({backend}) failed (exit {proc.returncode}): {proc.stderr[-1500:]}\n{proc.stdout[-1500:]}"
         )
 
     compiler_metrics = asdict(parse_trace_jsonl(proc.stdout))
-    raw_json = out_json_path.read_text(encoding="utf-8").strip()
-    compiled = json.loads(raw_json)
+    compiled = extract_compiled_bundle(backend, proc.stdout, out_json_path)
     task_name = slugify(compiled.get("task_name", ""), fallback=f"task-{slugify(repo.name)}")
 
     # Materialize bundle files
@@ -770,6 +1049,7 @@ def compile_prompt_to_task_bundle(
         "goal": user_prompt,
         "test_cmd": test_cmd,
         "assumptions": compiled.get("assumptions", []),
+        "compiler_backend": backend,
         "compiler_model": compiler_model,
         "compiler_elapsed_sec": elapsed,
         "compiler_metrics": compiler_metrics,
@@ -894,10 +1174,18 @@ def apply_run_to_repo(
             "files": len(changed) + len(deleted), "repo": str(repo)}
 
 
-def save_preview(repo: Path, out_dir: Path, mode: str, model: str, *, compile_first: bool = False) -> dict[str, Any]:
+def save_preview(
+    repo: Path,
+    out_dir: Path,
+    mode: str,
+    model: str,
+    *,
+    compile_first: bool = False,
+    backend: str = "codex",
+) -> dict[str, Any]:
     fresh_directory(out_dir)
     report = {
-        "status": "preview", "mode": mode, "model": model, "repo": str(repo),
+        "status": "preview", "backend": backend, "mode": mode, "model": model, "repo": str(repo),
         "would_compile": compile_first, "model_calls": 0, "elapsed_sec": 0,
         "verification": {"passed": False, "executed": False, "dry_run": True, "tampered_files": []},
         "metrics": asdict(TraceMetrics()), "attempts": [], "changed_files": [], "deleted_files": [],
@@ -915,13 +1203,16 @@ def execute_task_run(
     sandbox: str = "workspace-write", timeout_sec: int = 600, auto_retry: int = 1,
     base_image: str | None = None, codex_bin: str = "codex", clean_head: bool = False,
     keep_workspace: bool = False, dry_run: bool = False, quiet: bool = False,
+    backend: str = "codex", agent_bin: str | None = None,
 ) -> tuple[int, dict[str, Any]]:
+    backend = resolve_backend(backend)
+    resolved_bin = resolve_agent_bin(backend, agent_bin, codex_bin)
     task_dir = task_dir.resolve()
     meta = json.loads((task_dir / "task_meta.json").read_text(encoding="utf-8"))
     repo = Path(repo_override or meta["repo"]).resolve()
     if not repo.is_dir():
         raise ValueError("Target repository must be an existing directory.")
-    model = model_choice(model, dry_run)
+    model = model_choice(model, dry_run, backend=backend)
     if timeout_sec <= 0 or auto_retry < 0:
         raise ValueError("Timeout must be positive and retries nonnegative.")
     check_artifact_path(task_dir, repo, "Task bundle")
@@ -935,12 +1226,13 @@ def execute_task_run(
         if script.is_file() and (error := check_python_syntax(script)):
             raise SyntaxError(f"Pre-flight syntax error: {error}")
     if dry_run and resolved_mode == "lite":
-        return 0, save_preview(repo, out_dir, resolved_mode, model)
+        return 0, save_preview(repo, out_dir, resolved_mode, model, backend=backend)
     fresh_directory(out_dir)
     if resolved_mode == "harbor":
         pkg_dir = export_harbor_v13_package(repo, task_dir, out_dir / "harbor_task", meta["task_name"], timeout_sec, base_image)
-        command = ["harbor", "run", "--path", str(pkg_dir), "-a", "codex", "-m", model, "-o", str(out_dir / "harbor_jobs")]
-        info = {"status": "exported", "mode": "harbor", "package_dir": str(pkg_dir), "out_dir": str(out_dir),
+        harbor_agent = {"codex": "codex", "claude": "claude-code", "agy": "agy"}[backend]
+        command = ["harbor", "run", "--path", str(pkg_dir), "-a", harbor_agent, "-m", model, "-o", str(out_dir / "harbor_jobs")]
+        info = {"status": "exported", "backend": backend, "mode": "harbor", "package_dir": str(pkg_dir), "out_dir": str(out_dir),
                 "command": shlex.join(command), "verification": {"passed": False, "executed": False}, "dry_run": dry_run}
         if dry_run:
             rc = 0
@@ -963,7 +1255,8 @@ def execute_task_run(
     for script in [check_path] + ([hidden_path] if hidden_path.is_file() else []):
         if error := check_python_syntax(script):
             raise SyntaxError(f"Pre-flight syntax error: {error}")
-    work_dir, clean_home = out_dir / "workspace", out_dir / "clean_codex_home"
+    work_dir = out_dir / "workspace"
+    clean_home: Path | None = out_dir / "clean_codex_home" if backend == "codex" else None
     ws_meta = create_isolated_workspace(repo, work_dir, include_dirty=not clean_head)
     source_state = {str(path.relative_to(work_dir)): sha256_file(path) for path in source_paths(work_dir)}
     injected, expected_hashes = [], {}
@@ -980,23 +1273,35 @@ def execute_task_run(
         timer.write_text(TIMER_SH_TEMPLATE.format(start_epoch=int(time.time()), timeout_sec=timeout_sec))
         injected.append(timer.name)
         expected_hashes[timer.name] = sha256_file(timer)
-        build_clean_codex_home(clean_home, model, effort)
+        if clean_home is not None:
+            build_clean_codex_home(clean_home, model, effort)
         instruction = inst_path.read_text(encoding="utf-8")
         attempts, combined, elapsed_total = [], "", 0.0
         last_msg = out_dir / "last_message.txt"
-        verification = {}
+        verification: dict[str, Any] = {}
+        session_id: str | None = None
         for attempt in range(1, auto_retry + 2):
             resumed = attempt > 1
             prompt = instruction if not resumed else (
                 "Host checks failed. Fix the cause without changing .harbor_* files.\n"
                 + json.dumps(verification, ensure_ascii=False))
-            common = ["-m", model, "--skip-git-repo-check", "--json", "--enable", "unified_exec",
-                      "-c", f'model_reasoning_effort={json.dumps(effort)}', "-o", str(last_msg), "--", prompt]
-            cmd = ([codex_bin, "exec", "resume", "--last"] if resumed else
-                   [codex_bin, "exec", *(["--ephemeral"] if auto_retry == 0 else []), "-s", sandbox, "-C", str(work_dir)]) + common
+            cmd = build_solver_command(
+                backend=backend,
+                agent_bin=resolved_bin,
+                model=model,
+                effort=effort,
+                sandbox=sandbox,
+                work_dir=work_dir,
+                last_msg=last_msg,
+                prompt=prompt,
+                resumed=resumed,
+                auto_retry=auto_retry,
+                session_id=session_id,
+            )
             env = os.environ.copy()
-            env["CODEX_HOME"] = str(clean_home)
-            log_step(f"Running Harbor-Lite attempt {attempt}/{auto_retry + 1} ({model}/{effort})...", quiet)
+            if clean_home is not None:
+                env["CODEX_HOME"] = str(clean_home)
+            log_step(f"Running Harbor-Lite attempt {attempt}/{auto_retry + 1} ({backend}:{model}/{effort})...", quiet)
             start = time.monotonic()
             proc = run_captured(cmd, timeout_sec, cwd=work_dir, env=env)
             elapsed = time.monotonic() - start
@@ -1004,13 +1309,19 @@ def execute_task_run(
             combined += proc.stdout
             (out_dir / f"trace_attempt_{attempt}.jsonl").write_text(proc.stdout)
             (out_dir / f"stderr_attempt_{attempt}.txt").write_text(proc.stderr)
+            if backend != "codex":
+                sid, resp_text = extract_session_and_response(backend, proc.stdout)
+                if sid:
+                    session_id = sid
+                if resp_text:
+                    last_msg.write_text(resp_text, encoding="utf-8")
             if proc.returncode != 0:
                 verification = {"passed": False, "executed": False, "tampered_files": [],
-                                "error": f"Codex exited {proc.returncode}; checks were not treated as a success."}
+                                "error": f"{backend} exited {proc.returncode}; checks were not treated as a success."}
             else:
                 verification = run_host_verification(work_dir, check_path, hidden_path if hidden_path.is_file() else None, expected_hashes)
                 verification["executed"] = True
-            attempts.append({"attempt": attempt, "resumed": resumed, "exit_code": proc.returncode,
+            attempts.append({"attempt": attempt, "resumed": resumed, "session_id": session_id, "exit_code": proc.returncode,
                              "elapsed_sec": round(elapsed, 2), "verified": verification["passed"]})
             if verification["passed"] or proc.returncode != 0:
                 break
@@ -1020,7 +1331,7 @@ def execute_task_run(
         patch_path.write_text(patch)
         report = {
             "status": "verified" if verification["passed"] else "failed", "task_name": meta["task_name"],
-            "mode": "lite", "model": model, "effort": effort, "workspace_isolation": ws_meta,
+            "backend": backend, "mode": "lite", "model": model, "effort": effort, "workspace_isolation": ws_meta,
             "repo": str(repo), "assumptions": meta.get("assumptions", []), "elapsed_sec": round(elapsed_total, 2),
             "attempts": attempts, "metrics": asdict(parse_trace_jsonl(combined)), "verification": verification,
             "changed_files": changed, "deleted_files": deleted, "out_dir": str(out_dir),
@@ -1033,7 +1344,8 @@ def execute_task_run(
         (out_dir / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))
         return (0 if verification["passed"] else 1), report
     finally:
-        shutil.rmtree(clean_home, ignore_errors=True)
+        if clean_home is not None:
+            shutil.rmtree(clean_home, ignore_errors=True)
         if not keep_workspace:
             cleanup_isolated_workspace(repo, work_dir, ws_meta)
 
@@ -1109,6 +1421,8 @@ def cmd_run(args: argparse.Namespace) -> int:
             keep_workspace=args.keep_workspace,
             dry_run=args.dry_run,
             quiet=args.quiet,
+            backend=args.backend,
+            agent_bin=args.agent_bin,
         )
     except SyntaxError as exc:
         print(str(exc), file=sys.stderr)
@@ -1125,6 +1439,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         json.dumps(
             {
                 "status": report.get("status"),
+                "backend": report.get("backend"),
                 "verified": report["verification"].get("passed", False),
                 "elapsed_sec": report["elapsed_sec"],
                 "changed_files": report["changed_files"],
@@ -1160,18 +1475,23 @@ def cmd_solve(args: argparse.Namespace) -> int:
         ts = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8]
         task_dir = Path(tempfile.gettempdir()) / "harbor-wrap" / f"{slugify(repo.name)}-{ts}"
 
+    backend = resolve_backend(args.backend)
+    compiler_backend = resolve_backend(args.compiler_backend or backend)
     check_artifact_path(task_dir, repo, "Task bundle")
-    args.model = model_choice(args.model, args.dry_run)
+    args.model = model_choice(args.model, args.dry_run, backend=backend)
     if args.dry_run:
         fresh_directory(task_dir)
-        report = save_preview(repo, task_dir / "run", args.mode, args.model, compile_first=True)
+        report = save_preview(repo, task_dir / "run", args.mode, args.model, compile_first=True, backend=backend)
         print(json.dumps({"ok": True, "status": "preview", "report": report,
                           "apply": {"applied": False}, "note": "No model calls or verification were performed."}, indent=2))
         return 0
     if args.timeout_sec <= 0 or args.compiler_timeout_sec <= 0 or args.auto_retry < 0:
         raise ValueError("Timeouts must be positive and retries nonnegative.")
 
-    compiler_model = args.compiler_model or args.model
+    compiler_model = args.compiler_model or (
+        args.model if compiler_backend == backend else model_choice(None, False, backend=compiler_backend)
+    )
+    compiler_agent_bin = args.agent_bin if compiler_backend == backend else None
     meta = compile_prompt_to_task_bundle(
         repo=repo,
         task_dir=task_dir,
@@ -1182,6 +1502,8 @@ def cmd_solve(args: argparse.Namespace) -> int:
         test_cmd_override=args.test_cmd,
         timeout_sec=args.compiler_timeout_sec,
         quiet=args.quiet,
+        backend=compiler_backend,
+        agent_bin=compiler_agent_bin,
     )
 
     rc, report = execute_task_run(
@@ -1200,6 +1522,8 @@ def cmd_solve(args: argparse.Namespace) -> int:
         keep_workspace=args.keep_workspace,
         dry_run=args.dry_run,
         quiet=args.quiet,
+        backend=backend,
+        agent_bin=args.agent_bin,
     )
 
     apply_info: dict[str, Any] = {"applied": False, "method": "skipped"}
@@ -1258,8 +1582,8 @@ def cmd_solve(args: argparse.Namespace) -> int:
     s_inp = m.get("input_tokens", 0)
     s_hit = (m.get("cached_tokens", 0) / s_inp * 100.0) if s_inp else 0.0
     print(
-        f"诊断：编译 {meta.get('compiler_elapsed_sec', 0)}s (未缓存 {cm.get('uncached_input_tokens', 0)} tok) + "
-        f"执行 {report.get('elapsed_sec', 0)}s (命令 {m.get('command_calls', 0)} 次, "
+        f"诊断：编译[{compiler_backend}] {meta.get('compiler_elapsed_sec', 0)}s (未缓存 {cm.get('uncached_input_tokens', 0)} tok) + "
+        f"执行[{backend}] {report.get('elapsed_sec', 0)}s (命令 {m.get('command_calls', 0)} 次, "
         f"缓存命中 {s_hit:.1f}%, 未缓存 {m.get('uncached_input_tokens', 0)} tok) | 任务包目录 {task_dir}"
     )
     return rc
@@ -1297,6 +1621,7 @@ def cmd_inspect(args: argparse.Namespace) -> int:
     report = json.loads(p.read_text(encoding="utf-8"))
     summary = {
         "status": report.get("status"),
+        "backend": report.get("backend", "codex"),
         "task_name": report.get("task_name"),
         "mode": report.get("mode"),
         "model": report.get("model"),
@@ -1315,7 +1640,7 @@ def cmd_inspect(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="harbor-wrap",
-        description="Wrap everyday engineering prompts into clean Harbor-style runs.",
+        description="Wrap everyday engineering prompts into clean Harbor-style runs (Codex, Claude Code, Antigravity).",
     )
     p.add_argument("--version", action="version", version=VERSION)
     sub = p.add_subparsers(dest="command", required=True)
@@ -1328,8 +1653,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_solve.add_argument("prompt", help="Natural-language instruction (or '-' to read from stdin)")
     p_solve.add_argument("--repo", default=".", help="Target repository/directory (default: .)")
     p_solve.add_argument("--work-root", help="Optional directory to persist compiled bundle & artifacts")
+    p_solve.add_argument("--backend", choices=list(SUPPORTED_BACKENDS), default=None, help="Agent CLI backend: codex, claude, or agy (default: HARBOR_WRAP_BACKEND or codex)")
+    p_solve.add_argument("--compiler-backend", choices=list(SUPPORTED_BACKENDS), default=None, help="Optional separate backend for compiling the spec")
     p_solve.add_argument("--mode", choices=["lite", "harbor", "auto"], default="lite")
-    p_solve.add_argument("--model", help="Codex model ID (or HARBOR_WRAP_MODEL)")
+    p_solve.add_argument("--model", help="Model ID (or HARBOR_WRAP_MODEL; optional for claude/agy)")
     p_solve.add_argument("--effort", choices=["low", "medium", "high"], default="high")
     p_solve.add_argument("--compiler-model", help="Optional separate model for compiling the spec")
     p_solve.add_argument("--compiler-effort", choices=["low", "medium", "high"], default="medium")
@@ -1341,7 +1668,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_solve.add_argument("--branch", help="Custom branch name when --apply branch")
     p_solve.add_argument("--test-cmd", help="Override auto-detected test command")
     p_solve.add_argument("--base-image", help="Override Docker base image for --mode harbor")
-    p_solve.add_argument("--codex-bin", default="codex")
+    p_solve.add_argument("--agent-bin", help="Override agent CLI executable path (works for codex, claude, or agy)")
+    p_solve.add_argument("--codex-bin", default="codex", help="Legacy alias for --agent-bin when --backend codex")
     p_solve.add_argument("--clean-head", action="store_true")
     p_solve.add_argument("--keep-workspace", action="store_true")
     p_solve.add_argument("--dry-run", action="store_true", help="Preview only; no model calls, verification or apply")
@@ -1362,14 +1690,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--task-dir", required=True, help="Task bundle directory")
     p_run.add_argument("--repo", help="Override target repository path from task_meta.json")
     p_run.add_argument("--out-dir", help="Directory to store run artifacts")
+    p_run.add_argument("--backend", choices=list(SUPPORTED_BACKENDS), default=None, help="Agent CLI backend: codex, claude, or agy")
     p_run.add_argument("--mode", choices=["lite", "harbor", "auto"], default="lite")
-    p_run.add_argument("--model", help="Codex model ID (or HARBOR_WRAP_MODEL)")
+    p_run.add_argument("--model", help="Model ID (or HARBOR_WRAP_MODEL; optional for claude/agy)")
     p_run.add_argument("--effort", choices=["low", "medium", "high"], default="high")
     p_run.add_argument("--sandbox", choices=["read-only", "workspace-write", "danger-full-access"], default="workspace-write")
     p_run.add_argument("--timeout-sec", type=int, default=600)
     p_run.add_argument("--auto-retry", type=int, default=1)
     p_run.add_argument("--base-image", help="Base Docker image for --mode harbor")
-    p_run.add_argument("--codex-bin", default="codex")
+    p_run.add_argument("--agent-bin", help="Override agent CLI executable path")
+    p_run.add_argument("--codex-bin", default="codex", help="Legacy alias for --agent-bin when --backend codex")
     p_run.add_argument("--clean-head", action="store_true")
     p_run.add_argument("--keep-workspace", action="store_true")
     p_run.add_argument("--dry-run", action="store_true")

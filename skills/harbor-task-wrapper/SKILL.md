@@ -3,9 +3,10 @@ name: harbor-task-wrapper
 description: >-
   Run a verifiable coding, bug-fix, refactoring, or benchmark-authoring request
   through the local Harbor Task Wrapper CLI: compile a specification, execute
-  Codex in a separate work directory, run host checks, and produce a patch.
-  Use when the user requests this workflow or wants explicit acceptance artifacts.
-  Requires a local shell and Codex CLI; not for GUI tasks or online side effects.
+  Codex, Claude Code (`claude`), or Antigravity (`agy`) in a separate work
+  directory, run host checks, and produce a patch. Use when the user requests
+  this workflow or wants explicit acceptance artifacts. Requires a local shell
+  and one supported agent CLI; not for GUI tasks or online side effects.
 ---
 
 # Harbor Task Wrapper
@@ -14,11 +15,11 @@ Locate the runner: an installed standalone skill includes `scripts/harbor_wrap.p
 
 ## Run a task
 
-Use the user's target directory and requested model. Otherwise inspect their `HARBOR_WRAP_MODEL` setting; if neither selects a model, obtain a selection before a paid run. Do not invent account availability or substitute a different model.
+Select a backend with `--backend codex | claude | agy` (or `HARBOR_WRAP_BACKEND`, default `codex`). Optionally split compilation and solving with `--compiler-backend`. For `codex`, specify `--model` or `HARBOR_WRAP_MODEL` (do not invent account availability). For `claude` and `agy`, `--model` is optional and defaults to the CLI's configured model.
 
 ```sh
-python3 <runner> solve --repo <target> --work-root <new-directory-outside-target> \
-  --model <available-model-id> --mode lite --effort high --apply none \
+python3 <runner> solve --backend <codex|claude|agy> --repo <target> \
+  --work-root <new-directory-outside-target> --mode lite --effort high --apply none \
   '<user request>'
 ```
 

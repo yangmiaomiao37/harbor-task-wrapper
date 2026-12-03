@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add multi-CLI backend support via `--backend codex | claude | agy` (or `HARBOR_WRAP_BACKEND`), `--compiler-backend`, and `--agent-bin`:
+  - **Codex (`codex`, default):** minimal `CODEX_HOME`, `--output-schema`, `exec resume --last`.
+  - **Claude Code (`claude`):** non-interactive `-p`, `--json-schema`, `--disable-slash-commands`, `--strict-mcp-config`, `stream-json` telemetry, and `--resume <session_id>`.
+  - **Antigravity (`agy`):** `-p <prompt>`, `--json-schema <path>`, `--disable-slash-commands`, `--settings {}`, `stream-json` telemetry (`tool_name` + `cache_read_tokens`), and `--resume <conversation_id>`.
+  - Add mock integration tests in `tests/test_backends.py` covering `claude`, `agy`, session resume, tamper detection, preview mode, and mixed compiler/solver backends; verified `agy` end-to-end on `examples/addition`.
 - Add vector hero banner (`assets/banner.svg`) and 1280×640 GitHub social preview card (`assets/social-preview.png`).
 - Add 3-way animated Pelican Coast Ride visual showcase (`assets/pelican_comparison.mp4`, `assets/pelican_comparison.gif`, hero/filmstrip renders, and unmodified HTML fixtures under `examples/pelican-showdown/`).
 - Upgrade bilingual `README.md` and `README.zh-CN.md` with badges, visual demos, and collapsible high-DPI galleries.

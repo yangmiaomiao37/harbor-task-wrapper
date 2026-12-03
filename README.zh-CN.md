@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/yangmiaomiao37/harbor-task-wrapper/actions/workflows/tests.yml"><img src="https://github.com/yangmiaomiao37/harbor-task-wrapper/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
+  <img src="https://img.shields.io/badge/backends-Codex%20%7C%20Claude%20Code%20%7C%20Antigravity-6366f1?style=flat-square" alt="支持 Codex / Claude Code / Antigravity">
   <img src="https://img.shields.io/badge/python-3.9%2B-3776ab?style=flat-square" alt="Python 3.9+">
   <img src="https://img.shields.io/badge/dependencies-纯标准库零依赖-10b981?style=flat-square" alt="纯标准库零依赖">
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-64748b?style=flat-square" alt="macOS 与 Linux">
@@ -17,6 +18,7 @@
 <p align="center">
   <a href="README.md">English</a> ·
   <a href="#实机对比演示">实机演示</a> ·
+  <a href="#支持的-cli-后端">支持哪些 CLI</a> ·
   <a href="#三分钟开始">三分钟开始</a> ·
   <a href="docs/TRUST.md">信任边界</a> ·
   <a href="docs/EXAMPLES.md">实跑与示例</a>
@@ -24,9 +26,9 @@
 
 ---
 
-这是一个本地 Python CLI 与 Codex Skill：先把需求编译为规格（`SPECIFICATION.md`）与验收脚本，再在独立工作目录与最小化 `CODEX_HOME` 中调用 Codex，最后用宿主保留的检查脚本复验，交付可审阅补丁与完整报告。适用于可复现 Bug、功能开发、有测试的重构，以及具备机器可验收条件的任务。
+这是一个本地 Python CLI 与 Agent Skill：先把需求编译为规格（`SPECIFICATION.md`）与验收脚本，再在独立工作目录与干净配置中调用 **Codex**、**Claude Code (`claude`)** 或 **Antigravity (`agy`)**，最后用宿主保留的检查脚本复验，交付可审阅补丁与完整报告。适用于可复现 Bug、功能开发、有测试的重构，以及具备机器可验收条件的任务。
 
-> **当前版本：`0.1.0-alpha.1`** · 主要支持 Harbor-Lite 流程；容器导出仍属实验功能。项目独立维护，非 OpenAI 或 Harbor 官方产品。
+> **当前版本：`0.1.0-alpha.1`** · 主要支持 Harbor-Lite 流程；容器导出仍属实验功能。项目独立维护，非 OpenAI、Anthropic、Google 或 Harbor 官方产品。
 
 ---
 
@@ -67,9 +69,38 @@
 
 ---
 
+## 支持的 CLI 后端
+
+通过 `--backend codex | claude | agy`（或 `export HARBOR_WRAP_BACKEND=...`）即可切换底层 Agent CLI，还支持用 `--compiler-backend` 混搭“编译规格”与“求解代码”的后端：
+
+| 后端 | 参数 / 命令 | 干净配置隔离 | 结构化编译 | 失败续跑（`--auto-retry`） | 验证状态 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Codex**（默认） | `--backend codex` (`codex`) | 临时最小化 `CODEX_HOME` | `--output-schema` | `codex exec resume --last` | 实机端到端 + Mock CI |
+| **Antigravity（反重力）** | `--backend agy` (`agy`) | `--disable-slash-commands --settings "{}"` | `--json-schema <file>` | `--resume <conversation_id>` | 实机端到端（`examples/addition`）+ Mock CI |
+| **Claude Code（CC）** | `--backend claude` (`claude`) | `--disable-slash-commands --strict-mcp-config` | `--json-schema <json>` | `--resume <session_id>` | CLI 参数对齐 + Mock CI |
+
+```sh
+# 使用 Antigravity（反重力 agy）—— 不传 --model 时自动使用 CLI 默认模型
+python3 scripts/harbor_wrap.py solve --backend agy \
+  --repo /path/to/repo --work-root /tmp/out-agy \
+  "修复 Bug 并补充回归测试"
+
+# 使用 Claude Code（claude）—— 同样无需强制传 --model
+python3 scripts/harbor_wrap.py solve --backend claude \
+  --repo /path/to/repo --work-root /tmp/out-claude \
+  "修复 Bug 并补充回归测试"
+
+# 混搭模式：用 Antigravity 编译规格与测试，用 Claude Code 求解
+python3 scripts/harbor_wrap.py solve --compiler-backend agy --backend claude \
+  --repo /path/to/repo --work-root /tmp/out-mixed \
+  "修复 Bug 并补充回归测试"
+```
+
+---
+
 ## 三分钟开始
 
-依赖：**Python 3.9+**、**Git**，以及支持 `codex exec`、`--json`、`--output-schema` 与 `unified_exec` 的 Codex CLI（支持 macOS / Linux，**核心脚本零第三方 Python 依赖**）。
+依赖：**Python 3.9+**、**Git**，以及至少一个受支持的 Agent CLI（**Codex**、**Claude Code `claude`** 或 **Antigravity `agy`**，支持 macOS / Linux，**核心脚本零第三方 Python 依赖**）。
 
 ```sh
 git clone https://github.com/yangmiaomiao37/harbor-task-wrapper.git
@@ -77,7 +108,7 @@ cd harbor-task-wrapper
 python3 -m unittest discover -s tests -v
 ```
 
-上述测试使用模拟 Codex，不消耗模型额度。接下来可在临时目录试用附带的加法 Bug 示例：
+上述测试使用模拟 `codex` / `claude` / `agy`，不消耗模型额度。接下来可在临时目录试用附带的加法 Bug 示例：
 
 ```sh
 demo_dir="$(mktemp -d)"
@@ -88,13 +119,16 @@ python3 scripts/harbor_wrap.py solve \
   --repo "$demo_dir/repo" --work-root "$demo_dir/preview" --dry-run \
   "修复 add(a, b)，补充负数回归测试"
 
-# 将这里替换为你的 Codex 账号可用的模型 ID。
+# 方式 A：Codex（将这里替换为你的 Codex 账号可用的模型 ID）
 export HARBOR_WRAP_MODEL="your-model-id"
-
-# 真实运行：编译和求解都会消耗模型用量。
 python3 scripts/harbor_wrap.py solve \
-  --repo "$demo_dir/repo" --work-root "$demo_dir/result" --auto-retry 0 \
+  --backend codex --repo "$demo_dir/repo" --work-root "$demo_dir/result" --auto-retry 0 \
   "修复 add(a, b)，补充负数回归测试"
+
+# 方式 B：Antigravity（agy）或 Claude Code（claude）—— --model 可选
+# python3 scripts/harbor_wrap.py solve \
+#   --backend agy --repo "$demo_dir/repo" --work-root "$demo_dir/result-agy" --auto-retry 0 \
+#   "修复 add(a, b)，补充负数回归测试"
 
 python3 scripts/harbor_wrap.py inspect "$demo_dir/result/run"
 cat "$demo_dir/result/run/patch.diff"
