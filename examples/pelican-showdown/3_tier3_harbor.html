@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f4efe3">
+<title>Pelican Promenade</title>
+<style>
+  * { box-sizing: border-box }
+  :root { color-scheme: light; --ink:#233d40; --paper:#faf4e6 }
+  body { margin:0; min-height:100svh; display:grid; place-items:center; padding:clamp(12px,3vw,46px); background:#eee9da; color:var(--ink); font-family:"Avenir Next",Avenir,system-ui,sans-serif }
+  main { width:min(100%,1320px); background:var(--paper); padding:clamp(7px,.8vw,12px); border:1px solid #b8b4a4; box-shadow:0 3px 0 #d7d1c1,0 12px 38px #47433213 }
+  svg { display:block; width:100%; height:auto; aspect-ratio:2/1; background:#a9d9d5 }
+  footer { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:clamp(17px,2vw,30px) clamp(8px,1.6vw,24px) clamp(11px,1.5vw,22px) }
+  h1 { margin:0; font:italic 500 clamp(29px,4vw,57px)/1.05 "Baskerville","Iowan Old Style","Palatino Linotype",Georgia,serif; letter-spacing:-.052em }
+  nav { display:flex; gap:9px }
+  button { display:inline-flex; align-items:center; justify-content:center; gap:10px; cursor:pointer; min-height:44px; border:1.5px solid var(--ink); border-radius:30px; padding:10px 20px; background:transparent; color:var(--ink); line-height:1.2; font-family:inherit; font-size:14px; font-weight:600 }
+  #toggle { min-width:116px; background:var(--ink); color:var(--paper) }
+  button:hover { box-shadow:0 2px 0 #233d4033 }
+  button:active { transform:translateY(1px) }
+  button:focus-visible { outline:3px solid #bc5339; outline-offset:3px }
+  .play-icon { width:10px;height:12px; border-inline:3px solid currentColor }
+  #toggle[data-paused] .play-icon { width:10px;height:12px; border:0; background:currentColor; clip-path:polygon(0 0,100% 50%,0 100%) }
+  .replay-icon { font:22px/12px system-ui }
+  @media(max-width:660px) { svg { aspect-ratio:1.17 } footer { flex-wrap:wrap; padding:17px 9px 11px; gap:15px } h1 { font-size:34px } }
+  @media(max-width:450px) { svg { aspect-ratio:.95 } footer { flex-direction:column; align-items:flex-start } }
+</style>
+</head>
+<body>
+<main aria-labelledby="title">
+<svg id="scene" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" preserveAspectRatio="xMidYMid slice" role="img" aria-labelledby="scene-title scene-desc">
+<title id="scene-title">A pelican cycling along the coast</title>
+<desc id="scene-desc">A white pelican in a sailor cap and red scarf pedals a red bicycle past a lighthouse, sailboats and a sunlit surf.</desc>
+<defs>
+  <linearGradient id="sky" x2=".15" y2="1"><stop stop-color="#9aced0"/><stop offset=".56" stop-color="#d1e2cf"/><stop offset="1" stop-color="#f6dfb9"/></linearGradient>
+  <linearGradient id="water" x2="0" y2="1"><stop stop-color="#81bbbc"/><stop offset="1" stop-color="#418f96"/></linearGradient>
+  <linearGradient id="bill-color" x2=".2" y2="1"><stop stop-color="#ffdc89"/><stop offset="1" stop-color="#edac58"/></linearGradient>
+  <pattern id="dots" patternUnits="userSpaceOnUse" width="5" height="5"><circle cx="1" cy="1" r=".85" fill="#254448"/></pattern>
+  <pattern id="paper" width="83" height="67" patternUnits="userSpaceOnUse"><path d="M2 9l2 -.4m9 44l1 .2m15 -33l3 -.5m12 20h1m15 19l3 -.2m11 -36h2M7 35h1m44 -29h2" stroke="#334341" stroke-width=".8"/><path d="M4 24h2m16 33l3 -.4m8 -42h1m32 23h2m9 24h1" stroke="#fffcef" stroke-width="1.5"/></pattern>
+  <g id="cloud-bank" fill="#fff4d9">
+    <path d="M52 101q19 -5 31 -5 4 -13 22 -12 5 -24 33 -21 17 1 23 19 18 -12 34 8 20 -1 34 11z"/>
+    <path d="M79 107h110m8 0h15" stroke="#f7eed5" stroke-width="3" stroke-linecap="round"/>
+    <path d="M402 76q15 -4 27 -4 6 -13 21 -11 4 -15 24 -14 16 1 21 15 15 -5 23 7l32 7z"/>
+    <path d="M883 143q16 -7 28 -6 7 -15 20 -12 7 -19 28 -15 11 2 15 12 17 -3 25 11 24 0 37 10z"/>
+  </g>
+  <g id="distant-land">
+    <path fill="#92aaa0" d="M-112 292q63 -4 112 -17 31 0 67 -17t76 -9q34 3 77 26 23 10 73 14l-4 3zM745 292q49 -8 76 -21 43 -19 70 -11 32 6 51 -4 45 -22 96 -1 23 10 74 16l52 21z"/>
+    <path fill="#b1bbaa" d="M-83 292q41 -2 83 -6 45 -4 81 -17t57 -12q14 1 31 8 -51 -2 -84 17l-18 10zM865 286q54 -7 88 -21t69 -9q-23 1 -47 16l-32 20z"/>
+  </g>
+  <g id="sail" stroke-linejoin="round">
+    <path d="M0 0v-58" stroke="#52686a" stroke-width="2"/>
+    <path d="M-4 -54L-7 -6l-24 1z" fill="#fff2d2"/><path d="M3 -46l18 40H4z" fill="#da9476"/>
+    <path d="M-33 -2h60l-8 7h-42z" fill="#455f60"/><path d="M-27 9h42m9 0h6" stroke="#d5e1c9" stroke-width="2"/>
+  </g>
+  <g id="horizon-tile"><use href="#distant-land"/><use href="#sail" transform="translate(846 325) scale(.68)"/><use href="#sail" transform="translate(393 309) scale(.36)"/></g>
+  <g id="coast-tile">
+    <!-- The scalloped headland, keeper's house and striped lantern tower. -->
+    <path d="M-145 346q46 -3 65 -9l46 -3 20 -2q52 -5 85 -21 31 -12 83 -7l34 9 57 3 28 10 29 1 20 10 22 4 -4 6H-145z" fill="#72948a"/>
+    <path d="M-82 338q30 -3 70 -10 58 -11 90 -22 38 -9 71 -6l36 9 50 4 28 8 -49 -1 -24 -4 -28 1 -33 -6 -29 4 -37 12z" fill="#a5b49a"/>
+    <path d="M-146 347l67 -7 34 -1 30 -4 48 -1 24 -1 21 -8 29 3 40 -11 26 3 20 -2 28 9 38 1 15 8 25 -1 24 8z" fill="#557c76"/>
+    <path d="M32 341l25 -4 22 -7 17 1m96 -8l22 8 24 1m25 6l12 4" stroke="#a7b5a0" fill="none" stroke-width="2"/>
+    <g stroke="#526b68" stroke-width="2" stroke-linejoin="round">
+      <path d="M126 304l7 -81h16l9 81z" fill="#f8e8c8"/>
+      <path d="M130 257l22 1 2 17h-25z" fill="#cd7358" stroke="none"/>
+      <path d="M133 247l18 1 1 6h-20z" fill="#e5d6b7" stroke="none"/>
+      <path d="M129 225v-4h24v4zM132 218v-16h18v16z" fill="#f3dfb0"/>
+      <path d="M141 202v16m-13 0h26v4h-26z" fill="#68827c"/>
+      <path d="M128 202l13 -10 13 10z" fill="#bf654d"/>
+      <path d="M141 192v-5m-1 48v5m3 46v6" fill="none" stroke-width="3"/>
+      <path d="M84 306v-18l20 -12 22 13v15z" fill="#f3dfbd"/><path d="M79 289l24 -17 26 16 -4 3 -22 -13 -20 13z" fill="#c7795d"/>
+      <path d="M94 296h5v6h-5zm13 -3h6v11h-6z" fill="#73918a" stroke="none"/>
+    </g>
+    <path d="M72 309q43 -12 88 -4l22 5" stroke="#92a78f" fill="none" stroke-width="4"/>
+    <g fill="#76958b"><path d="M955 344l20 -10 12 2 14 -13 17 1 19 14 23 4 10 4zM1089 345l14 -6 14 1 9 6z"/></g>
+  </g>
+  <g id="waves-tile" fill="none" stroke-linecap="round">
+    <path d="M0 386q40 -4 78 0t74 0 89 -1 79 1" stroke="#c0d6c2" stroke-width="2"/>
+    <path d="M20 361q22 0 39 -4 12 -3 24 -1m10 1h11m68 -33h27m-76 53q14 1 27 -3t25 -2m54 -21q19 0 31 -3t27 -1m-79 30h14m-196 -43h13" stroke="#d5e0c8" stroke-width="2.4"/>
+    <path d="M0 403q27 0 55 -5t58 -2 52 0 48 -4 65 4 42 7" stroke="#acd3c4" stroke-width="4"/>
+    <path d="M72 368h29m40 -33h18m95 28h34m-185 24h13" stroke="#428b92" stroke-width="2"/>
+  </g>
+  <g id="beach-tile">
+    <path d="M0 414q40 -9 81 -4t81 0 79 1 79 3v64H0z" fill="#efd7a7"/>
+    <path d="M0 411q40 -9 81 -4t81 0 79 1 79 3" stroke="#fff1cf" stroke-width="5" fill="none"/>
+    <path d="M0 440q40 0 83 -10t79 -3 68 9 90 4v31H0z" fill="#d5bd88"/>
+    <g fill="#a1a37a"><path d="M50 435l-11 -18 14 13 -3 -20 9 19 5 -13 -1 18zm199 6l-12 -14 15 10 -1 -20 6 16 11 -10 -7 16z"/></g>
+    <path d="M13 451l41 -6m107 -13l19 3m-59 -16l10 -1m147 28h18" fill="none" stroke="#b6aa7f" stroke-width="2"/>
+  </g>
+  <g id="walk-tile">
+    <path d="M0 447h320v15H0z" fill="#8f9b85"/><path d="M0 448h320m-320 12h320" stroke="#ece4c6" stroke-width="3"/>
+    <path d="M42 449l2 10m146 -10l2 10" stroke="#708478" stroke-width="2"/>
+    <g fill="none" stroke="#b29c77" stroke-linecap="round"><path d="M17 481l23 -1m157 55h12m37 -68h11m-203 56h6m33 -29h9m46 76h31m97 -59h15"/><path d="M81 556h19m45 -85h7m84 89h9m45 -77h5" stroke-width="2"/></g>
+    <path d="M0 592q48 0 87 -9 45 -11 90 -4t70 8 73 5v8H0z" fill="#cbb588"/>
+    <g fill="#839578"><path d="M88 584q-5 -14 -21 -21 16 3 24 14 -2 -24 -17 -38 22 15 23 37 4 -25 18 -35 -10 14 -12 34 12 -11 23 -11 -14 7 -20 18z"/><path d="M254 591q-2 -11 -13 -18 12 2 17 13 0 -16 11 -25 -7 13 -7 24l11 -8 -7 14z"/></g>
+  </g>
+  <g id="spokes" stroke="#687c76" stroke-width="1.9">
+    <path id="spoke-pair" d="M-4 -3L0 -61M4 -2l20 -54"/>
+    <use href="#spoke-pair" transform="rotate(45)"/><use href="#spoke-pair" transform="rotate(90)"/><use href="#spoke-pair" transform="rotate(135)"/><use href="#spoke-pair" transform="rotate(180)"/><use href="#spoke-pair" transform="rotate(225)"/><use href="#spoke-pair" transform="rotate(270)"/><use href="#spoke-pair" transform="rotate(315)"/>
+    <path d="M0 -67a67 67 0 0 1 18 2.5" fill="none" stroke="#c9af86" stroke-width="3"/><path d="M0 -61v5" stroke="#2a4545" stroke-width="3"/>
+  </g>
+  <path id="foot-shape" d="M-6 -13q7 -5 12 2l4 5 14 2q4 1 4 4l-11 -1 5 3q-10 1 -20 -2l-10 -1q-5 -3 2 -12z"/>
+</defs>
+<rect width="1200" height="296" fill="url(#sky)"/>
+<circle cx="962" cy="118" r="64" fill="#ffe4a0"/>
+<path d="M906 147h111m-100 11h90m-79 11h67" stroke="#e6debd" stroke-width="2.5"/>
+<g id="cloud-layer"><g data-point="cloud" transform="translate(138 64)"><use href="#cloud-bank" x="-138" y="-64"/></g><use href="#cloud-bank" x="1200"/><use href="#cloud-bank" x="-1200"/></g>
+<g fill="none" stroke="#5e8889" stroke-linecap="round" stroke-width="2.4"><path d="M293 124q9 -3 16 4 1 -8 11 -12m-45 25q6 -1 10 3 2 -6 8 -8M1054 194q8 -2 14 4 3 -8 11 -10"/></g>
+<rect y="291" width="1200" height="160" fill="url(#water)"/>
+<path d="M0 293h1200" stroke="#e5e4c9" stroke-width="2"/>
+<g id="horizon-layer"><use href="#horizon-tile"/><use href="#horizon-tile" x="1200"/><use href="#horizon-tile" x="2400"/></g>
+<g id="coast-layer"><g data-point="shore" transform="translate(141 202)"><use href="#coast-tile" x="-141" y="-202"/></g><use href="#coast-tile" x="1200"/><use href="#coast-tile" x="2400"/></g>
+<g id="wave-layer"><g data-point="wave" transform="translate(60 357)"><use href="#waves-tile" x="-60" y="-357"/></g><use href="#waves-tile" x="320"/><use href="#waves-tile" x="640"/><use href="#waves-tile" x="960"/><use href="#waves-tile" x="1280"/></g>
+<g id="beach-layer"><use href="#beach-tile"/><use href="#beach-tile" x="320"/><use href="#beach-tile" x="640"/><use href="#beach-tile" x="960"/><use href="#beach-tile" x="1280"/></g>
+<rect y="459" width="1200" height="141" fill="#e7d4af"/>
+<g id="walk-layer"><use href="#walk-tile"/><use href="#walk-tile" x="320"/><use href="#walk-tile" x="640"/><use href="#walk-tile" x="960"/><use href="#walk-tile" x="1280"/></g>
+<ellipse cx="608" cy="544" rx="177" ry="5" fill="#a89978" opacity=".47"/>
+<g stroke="#263e40" stroke-linecap="round" stroke-linejoin="round">
+  <g data-point="hub-rear" transform="translate(485 471)"><circle r="67" fill="none" stroke-width="11"/><circle r="65" fill="none" stroke="#fff0d3" stroke-width="6"/><circle r="61.5" fill="none" stroke="#7c8a7b" stroke-width="2"/><g id="rear-spin"><use href="#spokes"/><g data-point="rim-rear" transform="translate(0 -67)"/></g><circle r="9" fill="#acb4a0" stroke-width="3"/></g>
+  <g data-point="hub-front" transform="translate(731 471)"><circle r="67" fill="none" stroke-width="11"/><circle r="65" fill="none" stroke="#fff0d3" stroke-width="6"/><circle r="61.5" fill="none" stroke="#7c8a7b" stroke-width="2"/><g id="front-spin"><use href="#spokes"/><g data-point="rim-front" transform="translate(0 -67)"/></g><circle r="8" fill="#b6b8a0" stroke-width="3"/></g>
+  <!-- Far leg passes behind the step-through frame. -->
+  <g id="leg-b"><path id="outline-b" fill="none" stroke-width="13"/><path id="skin-b" fill="none" stroke="#c58c59" stroke-width="7"/><g data-point="hip-b"/><circle data-point="knee-b" r="3.6" fill="#c58c59" stroke="none"/></g>
+  <path id="arm-b" stroke-width="7"/><g data-point="pedal-b"><rect x="-12" y="-1" width="25" height="6" rx="2" fill="#728781" stroke-width="2"/></g>
+  <g data-point="foot-b"><use href="#foot-shape" fill="#cb915c" stroke-width="2.5"/></g>
+  <!-- Enamel mudguards, carrier, frame tubes and chain case. -->
+  <g fill="none">
+    <path d="M411 452a77 77 0 0 1 130 -35M680 414a77 77 0 0 1 120 22" stroke-width="8"/>
+    <path d="M411 452a77 77 0 0 1 130 -35M680 414a77 77 0 0 1 120 22" stroke="#db8062" stroke-width="4.5"/>
+    <path d="M430 386l55 85 26 -85m-92 0h102" stroke-width="3"/><path d="M420 383h102" stroke-width="5"/>
+    <path d="M485 471l69 -101 37 91z" stroke-width="8"/><path d="M485 471l69 -101 37 91z" stroke="#cf654e" stroke-width="4"/>
+    <path d="M554 370l26 44q9 12 24 10l41 -5q19 -4 30 -19l25 -40M591 461l114 -87M546 349l45 112M693 333l14 47 24 91" stroke-width="12"/>
+    <path d="M554 370l26 44q9 12 24 10l41 -5q19 -4 30 -19l25 -40M591 461l114 -87M546 349l45 112M693 333l14 47 24 91" stroke="#d56348" stroke-width="7"/>
+    <path d="M693 333l-7 -26q-2 -9 8 -12l16 -5" stroke-width="8"/><path d="M693 333l-7 -26q-2 -9 8 -12l16 -5" stroke="#c8cbb4" stroke-width="4"/>
+    <path d="M703 292l16 -5" stroke-width="9"/><path d="M705 291l12 -4" stroke="#8b6048" stroke-width="4"/>
+    <path d="M710 295q22 5 9 30t-14 42" stroke-width="1.8"/>
+  </g>
+  <path d="M523 345q15 -7 29 -3l20 1q8 2 1 7 -14 2 -26 6 -13 2 -23 -3z" fill="#684b3b" stroke-width="3"/>
+  <path d="M485 464l101 -18q18 -3 22 13 3 17 -15 20l-109 -1q-12 -6 1 -14z" fill="#83aca1" stroke-width="3"/>
+  <path d="M489 468l82 -14" fill="none" stroke="#d5dec4" stroke-width="2.5"/>
+  <circle cx="485" cy="471" r="4" fill="#dedcc5"/><circle cx="731" cy="471" r="4" fill="#dedcc5"/>
+  <g data-point="crank" transform="translate(591 461)"><circle r="13.5" fill="#b4c1ab" stroke-width="3"/><circle r="8" fill="#789187" stroke-width="1.5"/></g>
+  <path id="arm-a" stroke-width="7"/><circle cx="591" cy="461" r="4" fill="#ebe4cb" stroke-width="2"/>
+  <g data-point="pedal-a"><rect x="-13" y="-1" width="27" height="7" rx="2.5" fill="#364f4f" stroke-width="1.5"/><path d="M-8 2h6m4 0h6" stroke="#e8c178" stroke-width="2"/></g>
+  <path id="outline-a" fill="none" stroke-width="14"/><path id="skin-a" fill="none" stroke="#f6b66d" stroke-width="8"/>
+  <g data-point="hip-a"/><circle data-point="knee-a" r="4" fill="#f6b66d" stroke="none"/>
+  <g data-point="foot-a"><use href="#foot-shape" fill="#f4b36b" stroke-width="2.8"/><path d="M2 -6l12 4" stroke="#c88c55" stroke-width="1.5"/></g>
+  <!-- Pelican silhouette, tail primaries and folded neck. -->
+  <path d="M508 290q-27 -3 -52 -25 -5 17 17 34 -18 -6 -28 -15 4 25 34 37 -15 -1 -23 -5 13 20 43 19l29 -15z" fill="#405b5b" stroke-width="3.5"/>
+  <path d="M461 285l33 22m-31 -3l24 12" fill="none" stroke="#92a39a" stroke-width="2"/>
+  <path d="M483 278q34 13 68 -1 40 -17 65 -47 17 -19 26 -53l45 14q15 28 -1 54 -7 12 -25 25 -9 37 -34 58 -27 25 -70 22 -36 -2 -56 -23 -26 -27 -27 -51z" fill="#fff4d9" stroke-width="4"/>
+  <path d="M487 295q36 39 83 38 48 0 85 -58 -7 39 -37 59 -29 20 -64 13 -41 -4 -67 -52z" fill="#d8dcc6" stroke="none"/>
+  <path d="M621 262q4 13 -4 27 18 -10 24 -28m-13 25q12 -5 18 -16" stroke="#bcc8b7" fill="none" stroke-width="2.5"/>
+  <g id="moving-wing">
+    <path d="M609 270q9 23 -20 44 -30 21 -87 13l-32 -10 9 -3 -22 -12 13 -1 -21 -17q35 10 64 -1 37 -20 60 -27 25 -8 36 14z" fill="#e8e6d1" stroke-width="3.5"/>
+    <path d="M453 287q32 8 63 -4l-27 19 29 -10 -28 19 26 -6 -21 12 18 -2 -13 9 -26 -8 8 -2 -23 -12 13 -1z" fill="#405959" stroke="none"/>
+    <path d="M508 301q22 -9 36 -23 -5 14 -18 22 24 -9 40 -26 -5 12 -15 20 18 -6 30 -20m-71 43q25 -6 40 -16" fill="none" stroke="#adb9aa" stroke-width="2.3"/>
+    <path d="M557 264q28 -15 40 -1" fill="none" stroke="#fffae5" stroke-width="4"/>
+    <g data-point="wing" transform="translate(449 284)"/>
+  </g>
+  <g id="moving-head">
+    <path d="M635 237q12 -23 3 -46 -10 -28 1 -51 10 -22 37 -24 28 -1 39 19 7 13 -3 30l-24 21q15 25 -1 49 -13 20 -41 24l10 -12 -20 7 7 -13 -12 6z" fill="#fff5dc" stroke-width="3.8"/>
+    <path d="M677 195q14 20 0 38l-16 10q15 -20 9 -34z" fill="#d6dbc5" stroke="none"/>
+    <g data-point="feather-base" transform="translate(644 155)"><g id="tuft"><path d="M5 -8q-9 5 -20 3 4 5 10 6 -9 3 -16 1 6 9 18 7 -2 5 -7 7 17 1 22 -13" fill="#f8eed4" stroke-width="2.7"/><g data-point="feather-tip" transform="translate(-21 2)"/></g></g>
+    <path d="M695 158q28 6 62 10l77 10q12 1 15 -4 -5 13 -22 24 -28 19 -63 20 -47 1 -70 -26 -14 -17 1 -34z" fill="#e9a365" stroke-width="3.5"/>
+    <path d="M707 181q11 21 39 28 37 7 62 -6 -48 11 -76 -5 -16 -8 -19 -15z" fill="url(#dots)" opacity=".34" stroke="none"/>
+    <path d="M701 179q9 25 41 31 40 10 79 -15 -52 21 -84 6 -22 -9 -27 -23z" fill="#cc8055" stroke="none"/>
+    <path d="M694 152q10 -5 23 0l123 19q15 2 14 11 -1 5 -5 6 -1 -6 -7 -6l-126 -9q-15 -1 -28 -8z" fill="url(#bill-color)" stroke-width="3.4"/>
+    <path d="M711 156l108 16" stroke="#fff0b9" stroke-width="3"/><path d="M712 159l7 1" stroke="#976a46" stroke-width="2.8"/>
+    <path d="M672 140q9 -6 16 0" fill="none" stroke-width="2.8"/>
+    <circle data-point="head" transform="translate(685 149)" r="6.2" fill="#243e41" stroke="none"/><circle cx="687" cy="147" r="1.8" fill="#fff6df" stroke="none"/>
+    <path d="M666 160l-2 4m8 -3l-2 4m8 -3l-2 4" stroke="#d6a480" stroke-width="2"/>
+    <!-- Soft navy sailor's cap with a stitched brim. -->
+    <g transform="rotate(-10 661 126)"><path d="M632 125q-8 -4 -7 -14 2 -12 17 -16 14 -5 31 -3 16 2 24 11 5 8 -1 15l-12 8z" fill="#436569" stroke-width="3.2"/>
+    <path d="M634 113q3 -12 20 -15m8 1q14 4 17 13" fill="none" stroke="#78918a" stroke-width="2"/>
+    <path d="M632 117q24 -6 54 -2l13 5q5 4 -1 7l-13 1q-27 -6 -52 1z" fill="#293f43" stroke-width="2.7"/><path d="M636 122q18 -4 40 -3" stroke="#eac383" stroke-width="2.5" fill="none"/>
+    <path d="M658 102v10m-3 -7h6m-9 3q2 5 6 5 4 -1 6 -5" fill="none" stroke="#ead7a4" stroke-width="1.6"/><circle cx="658" cy="101" r="1.5" stroke="#ead7a4" fill="none" stroke-width="1.3"/>
+    <circle cx="660" cy="92" r="4.5" fill="#c85d46" stroke-width="2"/></g>
+  </g>
+  <!-- Knotted silk neckerchief. -->
+  <path d="M642 236q-18 -12 -38 -8 -23 5 -47 -5 9 12 24 16l-17 4q21 8 44 -1 18 -8 29 1z" fill="#ce6149" stroke-width="3"/>
+  <path d="M633 238q-23 4 -32 15 -7 7 -18 6 12 7 28 0 15 -7 26 -14z" fill="#b95443" stroke-width="2.5"/>
+  <path d="M637 228q19 15 46 10l-6 12q-25 5 -44 -12z" fill="#d97053" stroke-width="3"/>
+  <path d="M638 230q-10 -4 -12 3 -2 8 7 11 8 1 10 -6z" fill="#e1815e" stroke-width="2.4"/>
+  <path d="M577 232l4 2m10 1h4m16 -3l4 -1m34 10l4 2m11 1h4" stroke="#f4ce9a" stroke-width="3"/>
+</g>
+<rect width="1200" height="600" fill="url(#paper)" opacity=".26" pointer-events="none"/>
+</svg>
+<footer><h1 id="title">Pelican Promenade</h1><nav aria-label="Animation controls"><button id="toggle" type="button"><span class="play-icon" aria-hidden="true"></span><span id="action">Pause</span></button><button id="replay" type="button"><span class="replay-icon" aria-hidden="true">↺</span>Replay</button></nav></footer>
+</main>
+<script>
+(() => {
+  "use strict";
+  const byId = id => document.getElementById(id);
+  const points = Object.fromEntries(Array.from(document.querySelectorAll("[data-point]"),
+    element => [element.getAttribute("data-point"), element]));
+  const transform = (node, value) => node.setAttribute("transform", value);
+  const place = (node, x, y) => transform(node, `translate(${x} ${y})`);
+  const cycle = (ms, period) => (ms % period) / period;
+  const tau = Math.PI * 2;
+  const pedalPeriod = 1760;
+  const wheelPeriod = 2120;
+  const groundSpeed = tau * 72.5 / wheelPeriod;
+  const crank = {x: 591, y: 461};
+  const radius = 30;
+  const limbs = [
+    {side: "b", hx: 573, hy: 335, upper: 76, lower: 87, offset: Math.PI},
+    {side: "a", hx: 587, hy: 338, upper: 73, lower: 85, offset: 0}
+  ].map(leg => {
+    const s = leg.side;
+    place(points["hip-" + s], leg.hx, leg.hy);
+    return {...leg, outline: byId("outline-" + s), skin: byId("skin-" + s),
+      knee: points["knee-" + s], foot: points["foot-" + s],
+      pedal: points["pedal-" + s], arm: byId("arm-" + s)};
+  });
+
+  function pedal(leg, angle) {
+    const px = crank.x + radius * Math.cos(angle);
+    const py = crank.y + radius * Math.sin(angle);
+    const pitch = 0.12 * Math.sin(angle);
+    // Solve the two bone lengths to the ankle, slightly above the rotating sole.
+    const ax = px - 4 * Math.cos(pitch) + 9 * Math.sin(pitch);
+    const ay = py - 4 * Math.sin(pitch) - 9 * Math.cos(pitch);
+    const dx = ax - leg.hx, dy = ay - leg.hy;
+    const d = Math.hypot(dx, dy);
+    const along = (leg.upper ** 2 - leg.lower ** 2 + d * d) / (2 * d);
+    const across = Math.sqrt(Math.max(0, leg.upper ** 2 - along ** 2));
+    const kx = leg.hx + (dx * along + dy * across) / d;
+    const ky = leg.hy + (dy * along - dx * across) / d;
+    const bones = `M${leg.hx} ${leg.hy}L${kx} ${ky}L${ax} ${ay}`;
+    leg.outline.setAttribute("d", bones);
+    leg.skin.setAttribute("d", bones);
+    place(leg.knee, kx, ky);
+    transform(leg.foot, `translate(${px} ${py}) rotate(${pitch * 180 / Math.PI})`);
+    place(leg.pedal, px, py);
+    leg.arm.setAttribute("d", `M${crank.x} ${crank.y}L${px} ${py}`);
+  }
+
+  const wheels = [byId("rear-spin"), byId("front-spin")];
+  const wing = byId("moving-wing"), head = byId("moving-head"), tuft = byId("tuft");
+  // Each strip has a matching adjacent copy, spaced by exactly its repeat width.
+  const strips = [
+    ["cloud-layer", 1200, .004], ["horizon-layer", 1200, -.008],
+    ["coast-layer", 1200, -.024], ["wave-layer", 320, -.041],
+    ["beach-layer", 320, -.078], ["walk-layer", 320, -groundSpeed]
+  ].map(([id, width, speed]) => ({node: byId(id), width, period: width / Math.abs(speed),
+    direction: Math.sign(speed), wave: id === "wave-layer"}));
+
+  function render(ms) {
+    const angle = tau * cycle(ms, pedalPeriod) - 0.55;
+    for (const leg of limbs) pedal(leg, angle + leg.offset);
+    for (const wheel of wheels) transform(wheel, `rotate(${360 * cycle(ms, wheelPeriod)})`);
+    transform(wing, `rotate(${6.3 * Math.sin(tau * cycle(ms, 2230))} 592 269)`);
+    transform(head, `rotate(${2.2 * Math.sin(angle)} 651 239)`);
+    transform(tuft, `rotate(${14 * Math.sin(tau * cycle(ms, 1160))} 0 0)`);
+    for (const strip of strips) {
+      place(strip.node, strip.direction * strip.width * cycle(ms, strip.period),
+        strip.wave ? 2 * Math.sin(tau * cycle(ms, 2870)) : 0);
+    }
+  }
+
+  const preference = matchMedia("(prefers-reduced-motion: reduce)");
+  const toggle = byId("toggle"), action = byId("action");
+  let time = 0, playing = false, origin = 0, startTime = 0, frame = null;
+  function tick(timestamp) {
+    frame = null;
+    if (!playing) return;
+    time = startTime + Math.max(0, timestamp - origin);
+    render(time);
+    frame = requestAnimationFrame(tick);
+  }
+  function setPlaying(next) {
+    if (frame !== null) cancelAnimationFrame(frame);
+    frame = null;
+    playing = next;
+    action.textContent = next ? "Pause" : "Continue";
+    toggle.toggleAttribute("data-paused", !next);
+    if (next) {
+      origin = performance.now();
+      startTime = time;
+      frame = requestAnimationFrame(tick);
+    }
+  }
+  function seek(ms) {
+    startTime = time = ms;
+    origin = performance.now();
+    render(time);
+  }
+  toggle.addEventListener("click", () => setPlaying(!playing));
+  byId("replay").addEventListener("click", () => {
+    seek(0);
+    setPlaying(!preference.matches);
+  });
+  preference.addEventListener("change", event => {
+    if (event.matches) setPlaying(false);
+  });
+  seek(0);
+  setPlaying(!preference.matches);
+  window.pelicanScene = Object.freeze({
+    get time() { return time; }, get playing() { return playing; }, pedalPeriod, seek
+  });
+})();
+</script>
+</body>
+</html>

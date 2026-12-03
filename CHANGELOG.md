@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Add vector hero banner (`assets/banner.svg`) and 1280×640 GitHub social preview card (`assets/social-preview.png`).
+- Add 3-way animated Pelican Coast Ride visual showcase (`assets/pelican_comparison.mp4`, `assets/pelican_comparison.gif`, hero/filmstrip renders, and unmodified HTML fixtures under `examples/pelican-showdown/`).
+- Upgrade bilingual `README.md` and `README.zh-CN.md` with badges, visual demos, and collapsible high-DPI galleries.
+- Add GitHub issue and pull request templates under `.github/`.
+
 ## 0.1.0-alpha.1
 
 First standalone release preparation.

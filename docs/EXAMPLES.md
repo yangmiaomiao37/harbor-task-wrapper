@@ -30,6 +30,18 @@ The authoring run used a pre-release prototype with `gpt-6.2-astra`: compiler ef
 
 This evidence establishes successful generation and structural validation of a **draft**. The public scenarios have not been run against a real ForgeGraph engine. There is no completed independent reference solution, full behavioral grader, or difficulty calibration. The product can support an authoring process; it does not certify the resulting benchmark.
 
+## A single-file animation comparison (Pelican Coast Ride)
+
+[Pelican Showdown](../examples/pelican-showdown/README.md) compares three unmodified single-file `pelican.html` outputs generated from the same five-bullet prompt (pelican riding a bicycle along the coast with articulated pedals, flapping wings, subtle head bob, wind-blown feathers, looping clouds/waves, pause/resume/replay controls, and `prefers-reduced-motion`) using `gpt-6.2-astra` on macOS:
+
+| Setup | Size / Lines | Automated Chrome CDP check | Notable differences & tradeoffs |
+| --- | ---: | --- | --- |
+| Default `~/.codex` (desktop plugins + memories + hooks) | 13.1 KB / 62 | 4/4 distinct frames, pause/resume/replay work, 0 errors | Fast (~96s), 2-link leg IK works, but **omitted wind-blown head feathers** (animated a scarf instead), drew only one wing, wrote 0 tests, and replay resumed playback under `prefers-reduced-motion`. |
+| Isolated clean `CODEX_HOME` (`high`, `memories=false`, `unified_exec=true`) | 22.4 KB / 288 | 4/4 distinct frames, pause/resume/replay work, 0 errors | 308 SVG nodes, independent wind-blown head crest (`±5°`) & tail (`±3°`), dual wings, 5-layer waves, timer, and **5/5 self-written unit tests passing**; longer runtime (~420s under `high` effort). |
+| `harbor-wrap` (auto-compiled spec + Chrome `getScreenCTM()` verifier) | 23.5 KB / 304 | 4/4 distinct frames, pause/resume/replay work, 0 errors | Compiler generated a 7.2 KB headless Chrome `getScreenCTM()` geometry verifier (19 SVG landmarks, `<5%` crank-radius foot-slip tolerance across 74 angles). Output added a `±14°` head feather tuft, pitching feet, sailor cap, speed-synced 6-layer coast, and strict `prefers-reduced-motion` on replay; highest latency (~107s compile + full high-effort solve). |
+
+This is a single-prompt visual comparison illustrating both the verification gains and the latency tradeoff of heavier compilation on creative frontend tasks; it is not a general benchmark claim. See [`assets/pelican_comparison.mp4`](../assets/pelican_comparison.mp4) and [`examples/pelican-showdown/`](../examples/pelican-showdown/README.md) to inspect the outputs directly.
+
 ## What the automated tests cover
 
 The wrapper suite checks compilation and solving with a mock Codex executable, retries, check failures, failed processes, model-free previews, protected files, overlapping artifact paths, source preservation, credential-file filtering, patch/destination integrity, Unicode filenames, nested Git targets, skill installation, and experimental package layout. CI runs these on Linux and macOS. The ForgeGraph suite separately exercises the authoring checker on valid and intentionally invalid draft fixtures.

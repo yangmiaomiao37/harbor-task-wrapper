@@ -1,30 +1,78 @@
-<p align="center"><img src="assets/logo.svg" width="72" alt="Harbor Task Wrapper logo"></p>
+<p align="center">
+  <img src="assets/banner.svg" alt="Harbor Task Wrapper — Explicit specs, isolated Codex runs, host-held checks, guarded patches" width="100%">
+</p>
 
-# Harbor Task Wrapper
+<p align="center">
+  <a href="https://github.com/yangmiaomiao37/harbor-task-wrapper/actions/workflows/tests.yml"><img src="https://github.com/yangmiaomiao37/harbor-task-wrapper/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
+  <img src="https://img.shields.io/badge/python-3.9%2B-3776ab?style=flat-square" alt="Python 3.9+">
+  <img src="https://img.shields.io/badge/dependencies-stdlib%20only-10b981?style=flat-square" alt="Zero third-party dependencies">
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-64748b?style=flat-square" alt="macOS and Linux">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0ea5e9?style=flat-square" alt="MIT License"></a>
+</p>
 
-[![Tests](https://github.com/yangmiaomiao37/harbor-task-wrapper/actions/workflows/tests.yml/badge.svg)](https://github.com/yangmiaomiao37/harbor-task-wrapper/actions/workflows/tests.yml)
+<p align="center">
+  <strong>Turn a coding request into an explicit specification, a checked execution, and a patch you can review.</strong>
+</p>
 
-**Turn a coding request into an explicit specification, a checked execution, and a patch you can review.**
+<p align="center">
+  <a href="README.zh-CN.md">中文说明</a> ·
+  <a href="#visual-comparison">Visual Demo</a> ·
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#how-it-works">How It Works</a> ·
+  <a href="docs/TRUST.md">Limits &amp; Trust</a> ·
+  <a href="docs/EXAMPLES.md">Examples &amp; Evidence</a>
+</p>
 
-[中文说明](README.zh-CN.md) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Limits and trust](docs/TRUST.md) · [Example run](docs/EXAMPLES.md)
+---
 
-Harbor Task Wrapper is a local Python CLI and agent skill for developers who want more than a coding agent's final message. It compiles your request into a task contract and checks, runs Codex in a separate work directory, repeats the checks on the host, and returns the patch with an execution report.
+Harbor Task Wrapper is a local Python CLI and Codex skill for developers who want more than a coding agent's final message. It compiles your request into a task contract and checks, runs Codex in a separate work directory with a clean minimal `CODEX_HOME`, repeats the checks on the host, and returns a guarded `patch.diff` alongside an execution report.
 
-**Status: `0.1.0-alpha.1`.** Lite is the supported workflow. Harbor container export is experimental. The project is independent of OpenAI and Harbor and is not an official integration or marketplace listing.
+> **Status: `0.1.0-alpha.1`** · Lite is the supported workflow; Harbor container export is experimental. Independent open-source project (not an official OpenAI or Harbor product).
+
+---
+
+## Visual comparison
+
+What happens when the **same model** receives the **same single-file prompt** (*"Pelican riding a bicycle along the coast"* — articulated pedals without foot slip, flapping wings, subtle head bob, wind-blown feathers, looping clouds & waves, pause/resume/replay, `prefers-reduced-motion`) across three setups: default noisy `~/.codex`, a clean isolated `CODEX_HOME`, and full `harbor-wrap` (with an auto-compiled headless Chrome `getScreenCTM()` geometry verifier)?
+
+<p align="center">
+  <img src="assets/pelican_comparison.gif" alt="3-way animated Pelican Coast Ride comparison" width="100%">
+</p>
+
+- 🎬 **Full 1600×900 24fps HD video (with 2× pedal & feather close-up):** [`assets/pelican_comparison.mp4`](assets/pelican_comparison.mp4)
+- 🌐 **Inspect all 3 unmodified HTML outputs directly in your browser:** [`1_default_codex.html`](examples/pelican-showdown/1_default_codex.html) · [`2_tier1_astra.html`](examples/pelican-showdown/2_tier1_astra.html) · [`3_tier3_harbor.html`](examples/pelican-showdown/3_tier3_harbor.html)
+- 📊 **Detailed observation notes & runtime tradeoffs:** [`examples/pelican-showdown/README.md`](examples/pelican-showdown/README.md) · [`docs/EXAMPLES.md`](docs/EXAMPLES.md#a-single-file-animation-comparison-pelican-coast-ride)
+
+<details>
+<summary><strong>Expand high-DPI side-by-side renders &amp; 4-phase close-up filmstrip</strong></summary>
+
+![Full-page comparison](assets/pelican_anim_hero.png)
+
+![4-phase close-up filmstrip](assets/pelican_anim_filmstrip.png)
+
+</details>
+
+---
 
 ## Why use it?
 
-- **Make acceptance explicit.** Keep `SPECIFICATION.md`, a public check, and a host-held check alongside each run.
-- **Keep the result reviewable.** The default returns `patch.diff`; applying changes is a separate choice.
-- **Separate agent configuration.** Use a temporary minimal `CODEX_HOME`, without copying your personal config or installed skills into it.
-- **Keep evidence.** Inspect verification results, attempts, compiler/solver token counters, and the final message.
-- **Recover from check failures.** An optional bounded retry resumes the same Codex session with the failure report.
+| Problem with ad-hoc agent runs | What Harbor Task Wrapper changes |
+| :--- | :--- |
+| Requirements stay implicit in chat prose | **Explicit contract:** generates `SPECIFICATION.md`, a public `check.py`, and an optional host-held `verify_hidden.py`. |
+| Agents directly edit your working tree | **Reviewable patch by default:** `--apply none` returns `patch.diff`; explicit `apply` verifies patch/snapshot digests and destination baselines before writing. |
+| Personal plugins, memories, and hooks add noise | **Separated `CODEX_HOME`:** runs in a clean temporary configuration without copying personal skills or settings. |
+| "Tests pass" without proof or diagnostics | **Auditable artifacts:** preserves `report.json`, compiler & solver token counters, attempt traces, and tamper detection on protected harness files. |
+| One-shot failure leaves you restarting from scratch | **Bounded session retry:** optionally resumes the same Codex session with the failure report (`--auto-retry`). |
 
-Good fits include reproducible bugs, small features, tested refactors, and authoring tasks with machine-checkable deliverables. GUI operations, online account changes, and subjective quality judgments need other workflows. Generated tests can miss requirements: a green report means those checks passed.
+Good fits include reproducible bugs, well-scoped features, tested refactors, and authoring tasks with machine-checkable deliverables. GUI operations, online account changes, and purely subjective tasks belong in lighter workflows. Generated tests can miss requirements: a green report means those checks passed.
+
+---
 
 ## Quick start
 
-You need **Python 3.9+**, Git, and a Codex CLI that supports `exec`, `--json`, `--output-schema`, and `unified_exec`. For model execution, configure Codex authentication and choose a model available to your account. The wrapper itself has no third-party Python dependencies. Supported host platforms are macOS and Linux.
+Requirements: **Python 3.9+**, **Git**, and a **Codex CLI** supporting `exec`, `--json`, `--output-schema`, and `unified_exec` (macOS or Linux, **zero third-party Python dependencies**).
+
+### 1. Clone and run no-model tests
 
 ```sh
 git clone https://github.com/yangmiaomiao37/harbor-task-wrapper.git
@@ -32,23 +80,23 @@ cd harbor-task-wrapper
 python3 -m unittest discover -s tests -v
 ```
 
-Tests use a mock Codex executable. They make no model calls and need no login or Docker.
+Tests run against a mock Codex executable — no login, API spend, or Docker required.
 
-Try the included deliberately broken addition function in a temporary directory:
+### 2. Try the included broken-addition demo
 
 ```sh
 demo_dir="$(mktemp -d)"
 cp -R examples/addition "$demo_dir/repo"
 
-# Preview only: no model calls, no verification, no application.
+# Preview only: zero model calls, zero verification, zero file changes.
 python3 scripts/harbor_wrap.py solve \
   --repo "$demo_dir/repo" --work-root "$demo_dir/preview" --dry-run \
   "Fix add(a, b) and add tests for negative operands."
 
-# Replace this value with a model ID your Codex account supports.
+# Replace with any model ID available to your Codex account.
 export HARBOR_WRAP_MODEL="your-model-id"
 
-# Real run: compilation and solving both consume model usage.
+# Real run: compiles spec/checks, solves in isolation, verifies on host, returns patch.diff.
 python3 scripts/harbor_wrap.py solve \
   --repo "$demo_dir/repo" --work-root "$demo_dir/result" \
   --auto-retry 0 \
@@ -57,29 +105,32 @@ python3 scripts/harbor_wrap.py solve \
 python3 scripts/harbor_wrap.py inspect "$demo_dir/result/run"
 cat "$demo_dir/result/run/patch.diff"
 
-# Apply after reviewing the result.
+# Apply only after reviewing the patch.
 python3 scripts/harbor_wrap.py apply --run-dir "$demo_dir/result/run"
 ```
 
-The demo's original test fails by design before the fix. Use a new output directory for each run. Artifact directories must be outside, and must not contain, the target repository. The wrapper refuses overlapping paths and nonempty output destinations.
+> Use a fresh output directory outside (and not containing) the target repository for each run. The wrapper refuses overlapping paths and non-empty destinations to protect your source tree.
+
+---
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    A[Request + repository context] --> B[Compile specification and checks]
-    B --> C[Codex in separate work directory]
-    C --> D[Host-side checks and integrity checks]
-    D --> E[Report + patch]
-    E --> F[Optional guarded application]
+    A[Request + repo context] --> B[Compile spec & checks]
+    B --> C[Codex in isolated work dir]
+    C --> D[Host-held checks & tamper audit]
+    D --> E[Report + patch.diff]
+    E --> F[Optional guarded apply]
 ```
 
-1. **Compile.** A Codex call receives bounded repository excerpts and returns a structured task bundle. Invalid generated Python checks stop the run.
-2. **Execute.** Lite copies a filtered source snapshot into a separate Git workspace. `--clean-head` instead requests a detached worktree from the committed revision and requires the Git repository root. Codex receives the specification and public check.
-3. **Verify.** Host-held copies of the checks run against the candidate workspace. The wrapper checks protected injected files for changes. A failed Codex process never becomes a verified result.
-4. **Return.** The patch excludes injected harness files. Application checks the patch and changed-file snapshot digests, plus the current destination file contents, before writing. Intervening user edits require manual reconciliation.
+1. **Compile.** A Codex call receives bounded repository excerpts and produces a structured task bundle (`SPECIFICATION.md`, `check.py`, optional `verify_hidden.py`). Invalid generated Python checks stop the run immediately.
+2. **Execute.** Lite copies a filtered source snapshot into an isolated Git workspace (or uses `--clean-head` for a detached worktree from `HEAD`). Codex receives the specification and public check inside a minimal `CODEX_HOME`.
+3. **Verify.** Host-held copies of the checks run against the candidate workspace, and SHA-256 digests confirm injected harness files were not altered. A failed Codex process never becomes a verified result.
+4. **Return.** `patch.diff` excludes injected harness files. `apply` checks patch & changed-file digests plus current destination contents before writing so intervening user edits are never silently overwritten.
 
-Typical artifacts:
+<details>
+<summary><strong>Inspect typical run artifact layout</strong></summary>
 
 ```text
 result/
@@ -96,57 +147,65 @@ result/
     └── changed_files_snapshot/
 ```
 
-Treat run directories as private: they can contain source code, prompts, outputs, and local paths. Temporary Codex homes contain private authentication copies while a run is active and are removed on normal completion or handled failure. Abrupt host/process termination can leave artifacts behind.
+Treat run directories as private: they can contain source code, prompts, outputs, and local paths. Temporary Codex homes hold private `0600` authentication copies during execution and are cleaned up on normal completion or handled failure.
 
-## Choose the workflow
+</details>
 
-| Command / option | Behavior |
-| --- | --- |
+---
+
+## CLI reference
+
+| Command / flag | Behavior |
+| :--- | :--- |
 | `solve` | Compile, execute, verify, and return a patch. Default: `--apply none`. |
-| `solve --dry-run` | Save a plan with `status: preview`; skip **all** model calls, checks, and application. |
-| `init` | Write a scaffold for manual editing. Complete its spec and check before `run`. |
+| `solve --dry-run` | Save a `status: preview` plan; skip **all** model calls, checks, and application. |
+| `init` | Write a scaffold (`SPECIFICATION.md` + `check.py`) for manual review/editing before `run`. |
 | `run` | Execute an existing task bundle. |
-| `run --dry-run` | Preview Lite execution; in Harbor mode, export the experimental package without running it. |
-| `inspect` | Read a saved report or trace counters. |
-| `apply` | Apply an unchanged patch when destination files still match the run's baseline. |
-| `--apply inplace` / `branch` | Opt into application after successful Lite checks. Branch mode checks out a new branch. |
+| `run --dry-run` | Preview Lite execution; in `--mode harbor`, export the experimental package without running it. |
+| `inspect` | Print a saved report and compiler/solver usage counters. |
+| `apply` | Apply an unchanged verified patch when destination files still match the baseline. |
+| `--apply inplace` / `branch` | Opt into applying after successful Lite checks (`branch` creates and checks out a new branch). |
 
-Select a model with `--model` or `HARBOR_WRAP_MODEL`. There is no account-specific hardcoded default. `--compiler-model` can choose a different compiler. Defaults: compiler effort `medium`, solver effort `high`, compiler timeout 600 seconds, solver timeout 600 seconds **per attempt**, one retry. Set `--auto-retry 0` to use at most one solver attempt. Token counters describe observed usage; they are not a dollar estimate or a hard token budget.
+Select a model via `--model` or `HARBOR_WRAP_MODEL` (no account-specific default is hardcoded). Use `--compiler-model` to pick a separate compiler model. Defaults: compiler effort `medium`, solver effort `high`, timeout `600s` per phase/attempt, `--auto-retry 1`. Set `--auto-retry 0` for a single attempt.
 
-### Agent skill
+---
 
-Install a self-contained skill without changing your Codex configuration:
+## Agent skill & plugin install
+
+Install a self-contained Codex skill without changing your Codex configuration:
 
 ```sh
 python3 scripts/install_skill.py
 ```
 
-This creates `~/.agents/skills/harbor-task-wrapper` with the runner included. Existing installations are not overwritten. Use `--dest` for another location. Then invoke `$harbor-task-wrapper` in a Codex session; restart the session if discovery has not refreshed. See the [official local skill documentation](https://learn.chatgpt.com/docs/build-skills#where-to-save-skills).
+This installs `~/.agents/skills/harbor-task-wrapper` (use `--dest` for another location; existing installations are not overwritten). Invoke `$harbor-task-wrapper` in a Codex session. See the [official local skill documentation](https://learn.chatgpt.com/docs/build-skills#where-to-save-skills).
 
-The repository also includes an agy-compatible `plugin.json`:
+The repository also ships an optional `agy`-compatible `plugin.json`:
 
 ```sh
 agy plugin validate . --strict
 agy plugin install /absolute/path/to/harbor-task-wrapper
 ```
 
-agy is optional. Installing this plugin does not register an OpenAI marketplace listing, provide model access, or replace Codex authentication.
+### Experimental Harbor container export
 
-### Experimental Harbor export
+`--mode harbor` exports a Harbor-shaped container task package and can invoke `harbor run` when Docker is available. This path has **no Lite-style patch return and no parsed Harbor reward result**, and container execution is not yet certified across Harbor versions. Use the default `--mode lite` for the checked patch workflow.
 
-`--mode harbor` exports a Harbor-shaped container package and can invoke the installed `harbor run` when Docker is available. This path has **no Lite-style patch return and no parsed Harbor reward result**. A successful Harbor process exit is not reported as verified by this wrapper. Export layout has local tests; container execution and cross-version Harbor compatibility have not been certified. `auto` selects this path only when both Harbor and Docker are available. Use `lite` when you need the checked patch workflow described above.
+---
 
 ## Trust, limitations, and evidence
 
-**Run on trusted repositories.** Generated checks run on the host with your privileges. A work directory and minimal configuration are not a security sandbox. Common credential filenames are omitted from default snapshots and compiler excerpts; this is not a general secret detector. Custom provider configuration is not copied into the minimal Codex home. See [the trust model](docs/TRUST.md) before using private or untrusted code.
+**Run on trusted repositories.** Generated checks execute on the host with your user privileges — an isolated work directory and minimal `CODEX_HOME` are not a security sandbox. Common credential filenames (`.env`, `auth.json`, `*.key`) are omitted from default snapshots and excerpts, which is not a general secret detector. Read [docs/TRUST.md](docs/TRUST.md) before using on private or untrusted code.
 
-The included [example notes](docs/EXAMPLES.md) distinguish mock integration tests, real model smoke tests, and a benchmark-authoring experiment. We do not claim a general quality improvement or a fixed token-saving percentage.
+See [docs/EXAMPLES.md](docs/EXAMPLES.md) for concrete evidence spanning mock regression tests, a real bug-fix run, a benchmark-authoring draft ([ForgeGraph](examples/forgegraph/README.md)), and the 3-way animated HTML comparison ([Pelican Showdown](examples/pelican-showdown/README.md)). We do not claim a universal score increase or a fixed token-saving percentage.
 
-## Development
+---
+
+## Development & contributing
 
 ```sh
 python3 -m unittest discover -s tests -v
 python3 scripts/harbor_wrap.py --help
 ```
 
-CI runs the no-model tests on Linux and macOS. See [contribution guidance](CONTRIBUTING.md), [changes](CHANGELOG.md), and [MIT license](LICENSE).
+GitHub Actions runs the no-model regression suite on Ubuntu (`3.9`, `3.11`, `3.13`) and macOS (`3.11`). See [CONTRIBUTING.md](CONTRIBUTING.md), [CHANGELOG.md](CHANGELOG.md), and [LICENSE](LICENSE) (MIT).
